@@ -1,8 +1,7 @@
-import nodemailer, { type Transporter } from "nodemailer";
+import nodemailer from "nodemailer";
 import { Resend } from "resend";
 
 let resend: Resend | null = null;
-let gmail: Transporter | null = null;
 
 const DEFAULT_FROM = "shiftshappn <orders@shiftshappn.com>";
 const SENDER_NAME = "ShiftsHappn";
@@ -36,12 +35,18 @@ function getResend() {
 }
 
 function getGmail() {
-  if (!gmail) {
-    const auth = gmailCredentials();
-    if (!auth) return null;
-    gmail = nodemailer.createTransport({ service: "gmail", auth });
-  }
-  return gmail;
+  const auth = gmailCredentials();
+  if (!auth) return null;
+  // Fresh transporter each send — cached SMTP sockets break on Vercel serverless.
+  return nodemailer.createTransport({
+    host: "smtp.gmail.com",
+    port: 465,
+    secure: true,
+    auth,
+    connectionTimeout: 15_000,
+    greetingTimeout: 15_000,
+    socketTimeout: 20_000,
+  });
 }
 
 function getFromAddress() {
@@ -81,44 +86,50 @@ export async function sendContactMessage(input: {
   }
 }
 
-async function sendEmail(input: {
+async function sendViaGmail(input: {
   to: string | string[];
   subject: string;
   html: string;
   bcc?: string[];
-  replyTo?: string;
+  replyTo: string;
   label: string;
 }): Promise<boolean> {
-  const replyTo = input.replyTo || getReplyTo();
-
-  if (emailProvider() === "gmail") {
-    const transport = getGmail();
-    const auth = gmailCredentials();
-    if (!transport || !auth) {
-      console.log(`[email] Gmail not configured, skipping ${input.label}`);
-      return false;
-    }
-    try {
-      const info = await transport.sendMail({
-        // Gmail only sends as the signed-in account.
-        from: { name: SENDER_NAME, address: auth.user },
-        to: input.to,
-        bcc: input.bcc,
-        replyTo,
-        subject: input.subject,
-        html: input.html,
-      });
-      console.log(`[email] ${input.label} sent via Gmail (id ${info.messageId})`);
-      return true;
-    } catch (error) {
-      console.error(
-        `[email] ${input.label} failed via Gmail:`,
-        error instanceof Error ? error.message : error
-      );
-      return false;
-    }
+  const transport = getGmail();
+  const auth = gmailCredentials();
+  if (!transport || !auth) {
+    console.log(
+      `[email] Gmail not configured (user=${env("GMAIL_USER") ? "yes" : "no"} pass=${env("GMAIL_APP_PASSWORD") ? "yes" : "no"}), skipping ${input.label}`
+    );
+    return false;
   }
+  try {
+    const info = await transport.sendMail({
+      from: { name: SENDER_NAME, address: auth.user },
+      to: input.to,
+      bcc: input.bcc,
+      replyTo: input.replyTo,
+      subject: input.subject,
+      html: input.html,
+    });
+    console.log(`[email] ${input.label} sent via Gmail (id ${info.messageId})`);
+    return true;
+  } catch (error) {
+    console.error(
+      `[email] ${input.label} failed via Gmail:`,
+      error instanceof Error ? error.message : error
+    );
+    return false;
+  }
+}
 
+async function sendViaResend(input: {
+  to: string | string[];
+  subject: string;
+  html: string;
+  bcc?: string[];
+  replyTo: string;
+  label: string;
+}): Promise<boolean> {
   const client = getResend();
   if (!client) {
     console.log(`[email] Resend not configured, skipping ${input.label}`);
@@ -130,7 +141,7 @@ async function sendEmail(input: {
       from: getFromAddress(),
       to: input.to,
       bcc: input.bcc,
-      replyTo,
+      replyTo: input.replyTo,
       subject: input.subject,
       html: input.html,
     });
@@ -149,6 +160,31 @@ async function sendEmail(input: {
     );
     return false;
   }
+}
+
+async function sendEmail(input: {
+  to: string | string[];
+  subject: string;
+  html: string;
+  bcc?: string[];
+  replyTo?: string;
+  label: string;
+}): Promise<boolean> {
+  const replyTo = input.replyTo || getReplyTo();
+  const payload = { ...input, replyTo };
+  const primary = emailProvider();
+  const order = primary === "gmail" ? (["gmail", "resend"] as const) : (["resend", "gmail"] as const);
+
+  console.log(
+    `[email] ${input.label} provider=${primary} to=${Array.isArray(input.to) ? input.to.join(",") : input.to}`
+  );
+
+  for (const provider of order) {
+    const ok =
+      provider === "gmail" ? await sendViaGmail(payload) : await sendViaResend(payload);
+    if (ok) return true;
+  }
+  return false;
 }
 
 function escapeHtml(value: string) {
