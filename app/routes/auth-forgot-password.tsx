@@ -59,6 +59,15 @@ async function handleAction({ request }: Route.ActionArgs) {
     await requestPasswordReset(db, email);
   } catch (error) {
     console.error("[auth/forgot-password]", error);
+    return data(
+      {
+        error:
+          error instanceof Error && error.message
+            ? error.message
+            : "We couldn't send the reset email. Please try again later or contact support.",
+      },
+      { status: 503 }
+    );
   }
   return { sent: true as const };
 }
