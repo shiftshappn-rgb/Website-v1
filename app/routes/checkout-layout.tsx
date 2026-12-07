@@ -1,5 +1,6 @@
 import { Outlet, Link, useLocation } from "react-router";
 import type { Route } from "./+types/checkout-layout";
+import { ErrorPage } from "~/components/ErrorPage";
 import { CheckoutProvider, useCheckout } from "~/lib/checkout-context";
 import { tryDb } from "~/db.server";
 import { loadTaxRatePercent } from "~/lib/tax.server";
@@ -90,6 +91,32 @@ function Stepper() {
         })}
       </ol>
     </nav>
+  );
+}
+
+export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
+  return (
+    <div className="min-h-screen bg-[#f7f4ef]">
+      <header className="border-b border-[#e5e0d8] bg-white/80">
+        <div className="mx-auto flex h-16 max-w-6xl items-center px-4 sm:px-6">
+          <Link to="/" className="font-serif text-xl font-semibold tracking-tight text-[#1b2a4a]">
+            shiftshappn
+          </Link>
+        </div>
+      </header>
+      <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
+        <ErrorPage
+          error={error}
+          homeHref="/shop"
+          homeLabel="Continue shopping"
+          className="rounded-2xl"
+        />
+        <p className="mt-6 text-center text-sm text-[#888]">
+          Your cart is saved. No payment was taken unless you received an order confirmation
+          email.
+        </p>
+      </main>
+    </div>
   );
 }
 

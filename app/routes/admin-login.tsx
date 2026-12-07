@@ -15,7 +15,10 @@ export async function loader({ request }: Route.LoaderArgs) {
     return { dbAvailable: false as const };
   }
 
-  const admin = await getAdmin(request);
+  const admin = await getAdmin(request).catch((error) => {
+    console.error("[admin-login] session lookup failed:", error);
+    return null;
+  });
   if (admin) {
     throw redirect("/admin");
   }
@@ -36,21 +39,26 @@ export async function action({ request }: Route.ActionArgs) {
     return { error: "Email and password are required." };
   }
 
-  const admin = await db.adminUser.findUnique({ where: { email } });
-  if (!admin) {
-    return { error: "Invalid email or password." };
-  }
+  try {
+    const admin = await db.adminUser.findUnique({ where: { email } });
+    if (!admin) {
+      return { error: "Invalid email or password." };
+    }
 
-  const valid = await verifyPassword(password, admin.passwordHash);
-  if (!valid) {
-    return { error: "Invalid email or password." };
-  }
+    const valid = await verifyPassword(password, admin.passwordHash).catch(() => false);
+    if (!valid) {
+      return { error: "Invalid email or password." };
+    }
 
-  return createAdminSession({
-    id: admin.id,
-    email: admin.email,
-    role: admin.role,
-  });
+    return await createAdminSession({
+      id: admin.id,
+      email: admin.email,
+      role: admin.role,
+    });
+  } catch (error) {
+    console.error("[admin-login] sign-in failed:", error);
+    return { error: "We couldn't sign you in right now. Please try again in a moment." };
+  }
 }
 
 export default function AdminLogin({ loaderData }: Route.ComponentProps) {

@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import type { Route } from "./+types/set-detail";
+import { guardAction } from "~/lib/action-errors.server";
 import { data, Link, useActionData, useSearchParams } from "react-router";
 import { ProductGallery } from "~/components/storefront/ProductGallery";
 import { ProductInfoTabs } from "~/components/storefront/ProductInfoTabs";
@@ -12,6 +13,7 @@ import { useCart } from "~/lib/cart";
 import { submitProductReview } from "~/lib/review-submit.server";
 import { dedupeReviews, serializeReview } from "~/lib/reviews";
 import { getCustomerNav } from "~/lib/session.server";
+import { notSetPieceWhere } from "~/lib/set-pieces.server";
 import { customerHasVerifiedPurchase } from "~/lib/verified-purchase.server";
 import { piecePrices, sortSizes } from "~/lib/sets";
 import { isProbablyHtml, richTextToPlainText } from "~/lib/rich-text";
@@ -143,6 +145,7 @@ export async function loader({ params, request }: Route.LoaderArgs) {
     return database.product.findMany({
       where: {
         id: { notIn: excludeIds },
+        ...notSetPieceWhere,
         ...audienceFilter,
         ...(status ? { status } : {}),
       },
@@ -171,7 +174,7 @@ export async function loader({ params, request }: Route.LoaderArgs) {
   if (wearWithRows.length === 0) wearWithRows = await findWearWith();
   if (wearWithRows.length === 0) {
     wearWithRows = await database.product.findMany({
-      where: { id: { notIn: excludeIds } },
+      where: { id: { notIn: excludeIds }, ...notSetPieceWhere },
       take: 1,
       orderBy: { updatedAt: "desc" },
       select: productCardSelect,
@@ -224,7 +227,15 @@ export async function loader({ params, request }: Route.LoaderArgs) {
   };
 }
 
-export async function action({ request, params }: Route.ActionArgs) {
+export async function action(args: Route.ActionArgs) {
+  return guardAction(
+    "set-detail",
+    () => handleAction(args),
+    "We couldn't post your review right now. Please try again in a moment."
+  );
+}
+
+async function handleAction({ request, params }: Route.ActionArgs) {
   if (!isDatabaseAvailable()) {
     return { error: "Reviews are unavailable right now." };
   }

@@ -34,17 +34,25 @@ export async function action({ request }: { request: Request }) {
     );
   }
 
-  await db.newsletterSubscriber.upsert({
-    where: { email },
-    create: { email },
-    update: {},
-  });
+  try {
+    await db.newsletterSubscriber.upsert({
+      where: { email },
+      create: { email },
+      update: {},
+    });
 
-  // Also mark existing customer accounts when present.
-  await db.customer.updateMany({
-    where: { email },
-    data: { marketingOptIn: true },
-  });
+    // Also mark existing customer accounts when present.
+    await db.customer.updateMany({
+      where: { email },
+      data: { marketingOptIn: true },
+    });
+  } catch (error) {
+    console.error("[api-newsletter] signup failed:", error);
+    return Response.json(
+      { error: "We couldn't sign you up right now. Please try again in a moment." },
+      { status: 503 }
+    );
+  }
 
   return Response.json({ success: true });
 }

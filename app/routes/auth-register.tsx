@@ -1,5 +1,6 @@
 import { Form, Link, redirect, data } from "react-router";
 import type { Route } from "./+types/auth-register";
+import { guardAction } from "~/lib/action-errors.server";
 import { AuthDivider, AuthError, AuthShell } from "~/components/auth/AuthShell";
 import { GoogleSignInButton } from "~/components/auth/GoogleSignInButton";
 import { PasswordField } from "~/components/auth/PasswordField";
@@ -37,7 +38,11 @@ export async function loader({ request }: Route.LoaderArgs) {
   return { redirectTo, googleAuthEnabled: isGoogleOAuthConfigured() };
 }
 
-export async function action({ request }: Route.ActionArgs) {
+export async function action(args: Route.ActionArgs) {
+  return guardAction("auth-register", () => handleAction(args));
+}
+
+async function handleAction({ request }: Route.ActionArgs) {
   const { rateLimit } = await import("~/lib/checkout-security.server");
   const limited = await rateLimit(request, "auth-register", {
     limit: 8,

@@ -1,5 +1,10 @@
 import type { Prisma } from "@prisma/client";
-import { collectCardImages, getVariantPrice, parseVariantImages } from "~/lib/utils";
+import {
+  collectCardImages,
+  getVariantPrice,
+  parseVariantImages,
+  variantsForColor,
+} from "~/lib/utils";
 import type { ProductCardData } from "~/lib/serialize";
 
 export type { ProductCardData, SerializedProduct } from "~/lib/serialize";
@@ -71,21 +76,29 @@ export function serializeProduct(product: ProductWithRelations) {
   };
 }
 
-export function serializeProductForCard(
-  product: {
-    id: string;
-    slug: string;
-    name: string;
-    shortDescription?: string | null;
-    basePrice: import("@prisma/client/runtime/library").Decimal | number;
-    compareAtPrice?: import("@prisma/client/runtime/library").Decimal | number | null;
-    variants: Array<{
-      colorName: string;
-      colorHex: string;
-      images: unknown;
-      priceOverride?: import("@prisma/client/runtime/library").Decimal | number | null;
-    }>;
-  }
+type CardProductInput = {
+  id: string;
+  slug: string;
+  name: string;
+  shortDescription?: string | null;
+  basePrice: import("@prisma/client/runtime/library").Decimal | number;
+  compareAtPrice?: import("@prisma/client/runtime/library").Decimal | number | null;
+  variants: Array<{
+    colorName: string;
+    colorHex: string;
+    images: unknown;
+    priceOverride?: import("@prisma/client/runtime/library").Decimal | number | null;
+  }>;
+};
+
+export function serializeProductForCard(product: CardProductInput): ProductCardData {
+  return serializeProductCardForColor(product, null);
+}
+
+/** Card photos (and link) follow `color` when the product comes in it. */
+export function serializeProductCardForColor(
+  product: CardProductInput,
+  selectedColor: string | null | undefined
 ): ProductCardData {
   const basePrice = Number(product.basePrice);
   const compareAtPrice = product.compareAtPrice != null ? Number(product.compareAtPrice) : null;
@@ -101,7 +114,8 @@ export function serializeProductForCard(
     }
   }
 
-  const images = collectCardImages([product.variants], product.name);
+  const color = selectedColor && seen.has(selectedColor) ? selectedColor : null;
+  const images = collectCardImages([variantsForColor(product.variants, color)], product.name);
 
   return {
     id: product.id,
@@ -114,5 +128,8 @@ export function serializeProductForCard(
     imagePublicId: images[0]?.publicId,
     imageAlt: images[0]?.alt ?? product.name,
     images,
+    ...(color
+      ? { href: `/products/${product.slug}?color=${encodeURIComponent(color)}` }
+      : {}),
   };
 }

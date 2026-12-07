@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Form, useActionData, useLoaderData, useSearchParams } from "react-router";
 import { Minus, Plus } from "lucide-react";
 import type { Route } from "./+types/gift-cards";
+import { guardAction } from "~/lib/action-errors.server";
 import { GiftCardPreview } from "~/components/storefront/GiftCardPreview";
 import { Button } from "~/components/ui/Button";
 import { Input } from "~/components/ui/Input";
@@ -28,7 +29,11 @@ export async function loader() {
   return { settings };
 }
 
-export async function action({ request }: Route.ActionArgs) {
+export async function action(args: Route.ActionArgs) {
+  return guardAction("gift-cards", () => handleAction(args));
+}
+
+async function handleAction({ request }: Route.ActionArgs) {
   if (!isDatabaseAvailable()) {
     return { error: "Gift cards are unavailable right now." };
   }

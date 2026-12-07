@@ -3,6 +3,7 @@ import type { Route } from "./+types/api-search";
 import { tryDb } from "~/db.server";
 import { productCardSelect } from "~/lib/catalog.server";
 import { serializeProductForCard } from "~/lib/serialize.server";
+import { notSetPieceWhere } from "~/lib/set-pieces.server";
 import { allocatePrices } from "~/lib/sets";
 import { collectCardImages } from "~/lib/utils";
 
@@ -33,6 +34,7 @@ export async function loader({ request }: Route.LoaderArgs) {
     db.product.findMany({
       where: {
         status: "active",
+        ...notSetPieceWhere,
         OR: [
           { name: { contains: q, mode: "insensitive" } },
           { shortDescription: { contains: q, mode: "insensitive" } },
@@ -61,7 +63,22 @@ export async function loader({ request }: Route.LoaderArgs) {
     }),
     db.bundle.findMany({
       where: {
-        name: { contains: q, mode: "insensitive" },
+        OR: [
+          { name: { contains: q, mode: "insensitive" } },
+          {
+            products: {
+              some: {
+                product: {
+                  status: "active",
+                  OR: [
+                    { name: { contains: q, mode: "insensitive" } },
+                    { category: { name: { contains: q, mode: "insensitive" } } },
+                  ],
+                },
+              },
+            },
+          },
+        ],
       },
       take: 6,
       orderBy: { updatedAt: "desc" },
@@ -134,6 +151,9 @@ export async function loader({ request }: Route.LoaderArgs) {
       kind: "set",
     });
   }
+
+  const kindOrder: Record<SearchResultItem["kind"], number> = { set: 0, bundle: 1, product: 2 };
+  results.sort((a, b) => kindOrder[a.kind] - kindOrder[b.kind]);
 
   return data({ query: q, results: results.slice(0, 16) });
 }

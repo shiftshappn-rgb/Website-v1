@@ -1,11 +1,13 @@
 import { Link, useActionData } from "react-router";
 import type { Route } from "./+types/product-reviews";
+import { guardAction } from "~/lib/action-errors.server";
 import { data } from "react-router";
 import { ReviewCard } from "~/components/storefront/ReviewCard";
 import { ReviewForm } from "~/components/storefront/ReviewForm";
 import { StarRating } from "~/components/storefront/StarRating";
 import { isDatabaseAvailable, tryDb } from "~/db.server";
 import { getSharedReviewProductIds } from "~/lib/review-products.server";
+import { findParentSet } from "~/lib/set-pieces.server";
 import { averageRatingLabel, dedupeReviews, serializeReview } from "~/lib/reviews";
 import { submitProductReview } from "~/lib/review-submit.server";
 import { getCustomer } from "~/lib/session.server";
@@ -36,6 +38,11 @@ export async function loader({ params, request }: Route.LoaderArgs) {
   });
   if (!product) throw data("Not found", { status: 404 });
 
+  const parentSet = await findParentSet(db, product.id);
+  const display = parentSet
+    ? { name: `${parentSet.name} set`, href: `/sets/${parentSet.slug}` }
+    : { name: product.name, href: `/products/${product.slug}` };
+
   const url = new URL(request.url);
   const page = Math.max(1, parseInt(url.searchParams.get("page") ?? "1", 10) || 1);
   const reviewProductIds = await getSharedReviewProductIds(db, product.id);
@@ -63,7 +70,7 @@ export async function loader({ params, request }: Route.LoaderArgs) {
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
 
   return {
-    product,
+    product: { ...product, name: display.name, href: display.href },
     reviews: pageRows,
     avgRating,
     totalCount,
@@ -78,7 +85,15 @@ export async function loader({ params, request }: Route.LoaderArgs) {
   };
 }
 
-export async function action({ request, params }: Route.ActionArgs) {
+export async function action(args: Route.ActionArgs) {
+  return guardAction(
+    "product-reviews",
+    () => handleAction(args),
+    "We couldn't post your review right now. Please try again in a moment."
+  );
+}
+
+async function handleAction({ request, params }: Route.ActionArgs) {
   if (!isDatabaseAvailable()) {
     return { error: "Reviews are unavailable right now." };
   }
@@ -127,7 +142,7 @@ export default function ProductReviewsPage({ loaderData }: Route.ComponentProps)
             Shop
           </Link>
           <span className="px-1.5">/</span>
-          <Link to={`/products/${product.slug}`} className="hover:text-charcoal">
+          <Link to={product.href} className="hover:text-charcoal">
             {product.name}
           </Link>
           <span className="px-1.5">/</span>
@@ -142,7 +157,7 @@ export default function ProductReviewsPage({ loaderData }: Route.ComponentProps)
             <p className="mt-2 text-sm text-charcoal/55">{product.name}</p>
           </div>
           <Link
-            to={`/products/${product.slug}`}
+            to={product.href}
             className="inline-flex h-11 items-center border border-charcoal px-5 text-[12px] font-semibold uppercase tracking-[0.14em] text-charcoal transition-colors hover:bg-charcoal hover:text-white"
           >
             Back to product

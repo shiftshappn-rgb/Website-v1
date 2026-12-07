@@ -1,5 +1,6 @@
 import { Link, Form, data } from "react-router";
 import type { Route } from "./+types/account-addresses";
+import { guardAction } from "~/lib/action-errors.server";
 import { requireCustomer } from "~/lib/session.server";
 import { tryDb } from "~/db.server";
 import { buildMeta } from "~/lib/seo";
@@ -36,7 +37,11 @@ export async function loader({ request }: Route.LoaderArgs) {
   };
 }
 
-export async function action({ request }: Route.ActionArgs) {
+export async function action(args: Route.ActionArgs) {
+  return guardAction("account-addresses", () => handleAction(args));
+}
+
+async function handleAction({ request }: Route.ActionArgs) {
   const { customer } = await requireCustomer(request);
   const db = tryDb();
   if (!db) {

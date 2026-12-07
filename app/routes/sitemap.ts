@@ -1,6 +1,7 @@
 import type { Route } from "./+types/sitemap";
 import { isDatabaseAvailable, tryDb } from "~/db.server";
 import { getCanonicalUrl } from "~/lib/seo";
+import { notSetPieceWhere } from "~/lib/set-pieces.server";
 
 const APP_URL = process.env.APP_URL ?? "http://localhost:5173";
 
@@ -36,10 +37,18 @@ export async function loader({}: Route.LoaderArgs) {
     if (db) {
       const [products, sets, packs, collections, posts] = await Promise.all([
         db.product.findMany({
-          where: { status: "active" },
+          where: { status: "active", ...notSetPieceWhere },
           select: { slug: true, updatedAt: true },
         }),
-        db.bundle.findMany({ select: { slug: true, updatedAt: true } }),
+        db.bundle.findMany({
+          where: {
+            AND: [
+              { products: { some: { role: "top", product: { status: "active" } } } },
+              { products: { some: { role: "pants", product: { status: "active" } } } },
+            ],
+          },
+          select: { slug: true, updatedAt: true },
+        }),
         db.pack.findMany({
           where: { status: "active" },
           select: { slug: true, updatedAt: true },

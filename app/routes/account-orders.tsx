@@ -24,18 +24,46 @@ export async function loader({ request }: Route.LoaderArgs) {
   const db = tryDb();
 
   if (db) {
-    await claimGuestOrdersByEmail(db, customer.id, customer.email);
+    await claimGuestOrdersByEmail(db, customer.id, customer.email).catch((error) => {
+      console.error("[account-orders] claiming guest orders failed:", error);
+    });
   }
 
+  let ordersUnavailable = false;
   const orders = db
-    ? await db.order.findMany({
-        where: { customerId: customer.id },
-        orderBy: { createdAt: "desc" },
-        include: { items: true },
-      })
+    ? await db.order
+        .findMany({
+          where: { customerId: customer.id },
+          orderBy: { createdAt: "desc" },
+          select: {
+            id: true,
+            orderNumber: true,
+            total: true,
+            subtotal: true,
+            shipping: true,
+            tax: true,
+            status: true,
+            deliveryCode: true,
+            createdAt: true,
+            items: {
+              select: {
+                productName: true,
+                variantLabel: true,
+                quantity: true,
+                priceAtPurchase: true,
+              },
+            },
+          },
+        })
+        .catch((error) => {
+          console.error("[account-orders] loading orders failed:", error);
+          ordersUnavailable = true;
+          return [];
+        })
     : [];
 
   return {
+    ordersUnavailable,
     orders: orders.map((order) => ({
       id: order.id,
       orderNumber: order.orderNumber,
@@ -79,7 +107,7 @@ function itemCount(items: { quantity: number }[]) {
 }
 
 export default function AccountOrders({ loaderData }: Route.ComponentProps) {
-  const { orders } = loaderData;
+  const { orders, ordersUnavailable } = loaderData;
   const [searchParams] = useSearchParams();
   const statusFilter = searchParams.get("status") || "all";
 
@@ -171,9 +199,13 @@ export default function AccountOrders({ loaderData }: Route.ComponentProps) {
             >
               <BagIcon className="size-6" />
             </div>
-            <h2 className="font-serif text-2xl text-navy">No orders yet</h2>
+            <h2 className="font-serif text-2xl text-navy">
+              {ordersUnavailable ? "Orders are unavailable right now" : "No orders yet"}
+            </h2>
             <p className="mx-auto mt-2 max-w-sm text-sm leading-relaxed text-charcoal/60">
-              When you place an order, tracking and details will live here.
+              {ordersUnavailable
+                ? "We couldn't load your order history. Please refresh in a moment."
+                : "When you place an order, tracking and details will live here."}
             </p>
             <Link
               to="/shop"

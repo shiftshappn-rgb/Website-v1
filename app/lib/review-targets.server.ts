@@ -107,6 +107,13 @@ export async function resolveReviewTargetsFromOrder(
     if (!product || product.status !== "active") continue;
     if (!purchasedProductIds.has(product.id)) continue;
 
+    const parentSet = product.bundleItems[0]?.bundle;
+    if (parentSet) {
+      push(`/sets/${parentSet.slug}#reviews`, `${parentSet.name} set`);
+      purchasedProductIds.delete(product.id);
+      continue;
+    }
+
     const parsed = parseBundleProductName(line.productName);
     const label = parsed.bundleName
       ? `${parsed.bundleName} — ${product.name}`

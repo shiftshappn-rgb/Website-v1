@@ -26,6 +26,9 @@ const GOOGLE_ERRORS: Record<string, string> = {
   google_failed: "Google sign-in failed. Please try again.",
 };
 
+const SIGN_IN_UNAVAILABLE =
+  "We couldn't sign you in right now. Please try again in a moment.";
+
 export function meta({}: Route.MetaArgs) {
   return buildMeta({
     title: "Sign in — shiftshappn",
@@ -38,7 +41,10 @@ export async function loader({ request }: Route.LoaderArgs) {
   const url = new URL(request.url);
   const redirectTo = safeRedirectPath(url.searchParams.get("redirectTo"));
   const errorCode = url.searchParams.get("error");
-  const customer = await getCustomer(request);
+  const customer = await getCustomer(request).catch((error) => {
+    console.error("[auth-login] session lookup failed:", error);
+    return null;
+  });
   if (customer) {
     throw redirect(redirectTo);
   }
@@ -79,7 +85,16 @@ export async function action({ request }: Route.ActionArgs) {
     );
   }
 
-  const customer = await db.customer.findUnique({ where: { email } });
+  let customer;
+  try {
+    customer = await db.customer.findUnique({ where: { email } });
+  } catch (error) {
+    console.error("[auth-login] customer lookup failed:", error);
+    return data(
+      { error: SIGN_IN_UNAVAILABLE, fieldErrors: null, values: { email } },
+      { status: 503 }
+    );
+  }
   if (!customer?.passwordHash) {
     if (customer?.googleId) {
       return data(
@@ -101,7 +116,10 @@ export async function action({ request }: Route.ActionArgs) {
     );
   }
 
-  const valid = await verifyPassword(password, customer.passwordHash);
+  const valid = await verifyPassword(password, customer.passwordHash).catch((error) => {
+    console.error("[auth-login] password check failed:", error);
+    return false;
+  });
   if (!valid) {
     return data(
       {
@@ -113,9 +131,21 @@ export async function action({ request }: Route.ActionArgs) {
     );
   }
 
-  await claimGuestOrdersByEmail(db, customer.id, customer.email);
+  try {
+    await claimGuestOrdersByEmail(db, customer.id, customer.email);
+  } catch (error) {
+    console.error("[auth-login] claiming guest orders failed:", error);
+  }
 
-  return createCustomerSession(customer.id, redirectTo);
+  try {
+    return await createCustomerSession(customer.id, redirectTo);
+  } catch (error) {
+    console.error("[auth-login] session creation failed:", error);
+    return data(
+      { error: SIGN_IN_UNAVAILABLE, fieldErrors: null, values: { email } },
+      { status: 503 }
+    );
+  }
 }
 
 export default function AuthLogin({ loaderData, actionData }: Route.ComponentProps) {

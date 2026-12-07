@@ -3,6 +3,7 @@ import type { ShouldRevalidateFunctionArgs } from "react-router";
 import type { Route } from "./+types/admin-layout";
 import { AdminSidebar } from "~/components/admin/AdminSidebar";
 import { DatabaseUnavailable } from "~/components/admin/DatabaseUnavailable";
+import { ErrorPage } from "~/components/ErrorPage";
 import { NavigationProgress } from "~/components/NavigationProgress";
 import { isDatabaseAvailable } from "~/db.server";
 import { requireAdmin } from "~/lib/session.server";
@@ -55,6 +56,22 @@ export default function AdminLayout({ loaderData }: Route.ComponentProps) {
         <div className="p-4 pt-[max(4rem,calc(env(safe-area-inset-top)+3.5rem))] pb-[max(1rem,env(safe-area-inset-bottom))] lg:p-8 lg:pt-8">
           <Outlet />
         </div>
+      </main>
+    </div>
+  );
+}
+
+export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
+  return (
+    <div className="flex min-h-screen bg-sand">
+      <AdminSidebar />
+      <main className="flex-1 overflow-auto p-4 pt-16 lg:p-8">
+        <ErrorPage
+          error={error}
+          homeHref="/admin"
+          homeLabel="Back to dashboard"
+          className="rounded-xl"
+        />
       </main>
     </div>
   );

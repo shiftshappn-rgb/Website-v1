@@ -7,6 +7,7 @@ import {
   ScrollRestoration,
 } from "react-router";
 import type { Route } from "./+types/root";
+import { ErrorPage } from "~/components/ErrorPage";
 import { NotFoundPage } from "~/components/storefront/NotFoundPage";
 import "./app.css";
 
@@ -81,31 +82,9 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
     );
   }
 
-  let message = "Something went wrong";
-  let details = "An unexpected error occurred.";
-  let status = 500;
-
-  if (isRouteErrorResponse(error)) {
-    status = error.status;
-    message = "Error";
-    details = error.statusText || details;
-  } else if (import.meta.env.DEV && error instanceof Error) {
-    details = error.message;
-  }
-
   return (
-    <main className="flex min-h-screen items-center justify-center bg-sand px-4">
-      <div className="max-w-md text-center">
-        <p className="mb-4 font-serif text-6xl text-navy">{status}</p>
-        <h1 className="mb-2 font-serif text-2xl text-charcoal">{message}</h1>
-        <p className="mb-8 text-charcoal/70">{details}</p>
-        <a
-          href="/"
-          className="inline-flex items-center justify-center rounded-full bg-navy px-6 py-3 text-sm font-medium text-white transition-colors hover:bg-navy/90"
-        >
-          Back to home
-        </a>
-      </div>
+    <main id="main-content">
+      <ErrorPage error={error} className="min-h-screen" />
     </main>
   );
 }
