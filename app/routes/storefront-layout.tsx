@@ -1,5 +1,6 @@
 import { isRouteErrorResponse, Outlet, useNavigation } from "react-router";
 import type { Route } from "./+types/storefront-layout";
+import { ErrorPage } from "~/components/ErrorPage";
 import { NavigationProgress } from "~/components/NavigationProgress";
 import { NotFoundPage } from "~/components/storefront/NotFoundPage";
 import { OfferBanner } from "~/components/storefront/OfferBanner";
@@ -71,17 +72,14 @@ export default function StorefrontLayout({ loaderData }: Route.ComponentProps) {
 }
 
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
-  if (isRouteErrorResponse(error) && error.status === 404) {
-    return (
-      <div className="flex min-h-screen flex-col">
-        <Navbar />
-        <main id="main-content" className="flex-1">
-          <NotFoundPage />
-        </main>
-        <Footer />
-      </div>
-    );
-  }
-
-  throw error;
+  const notFound = isRouteErrorResponse(error) && error.status === 404;
+  return (
+    <div className="flex min-h-screen flex-col">
+      <Navbar />
+      <main id="main-content" className="flex-1">
+        {notFound ? <NotFoundPage /> : <ErrorPage error={error} />}
+      </main>
+      <Footer />
+    </div>
+  );
 }

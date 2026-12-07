@@ -19,11 +19,17 @@ export async function loader({ request }: Route.LoaderArgs) {
   const db = tryDb();
 
   const recentOrders = db
-    ? await db.order.findMany({
-        where: { customerId: customer.id },
-        orderBy: { createdAt: "desc" },
-        take: 3,
-      })
+    ? await db.order
+        .findMany({
+          where: { customerId: customer.id },
+          orderBy: { createdAt: "desc" },
+          take: 3,
+          select: { id: true, orderNumber: true, total: true, status: true, createdAt: true },
+        })
+        .catch((error) => {
+          console.error("[account] recent orders failed:", error);
+          return [];
+        })
     : [];
 
   return {

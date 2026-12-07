@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Route } from "./+types/product-detail";
-import { data, Link, useActionData, useSearchParams } from "react-router";
+import { guardAction } from "~/lib/action-errors.server";
+import { data, Link, redirect, useActionData, useSearchParams } from "react-router";
 import { ProductGallery } from "~/components/storefront/ProductGallery";
 import { ProductInfoTabs } from "~/components/storefront/ProductInfoTabs";
 import { ProductReviewsSection } from "~/components/storefront/ProductReviewsSection";
@@ -17,6 +18,7 @@ import { useCart } from "~/lib/cart";
 import { cloudinaryImageUrl } from "~/lib/cloudinary";
 import { CATALOG_LENGTHS } from "~/lib/product-catalog";
 import { getSharedReviewProductIds } from "~/lib/review-products.server";
+import { findParentSet, notSetPieceWhere } from "~/lib/set-pieces.server";
 import { dedupeReviews, serializeReview } from "~/lib/reviews";
 import { submitProductReview } from "~/lib/review-submit.server";
 import { getProductColors } from "~/lib/serialize";
@@ -79,8 +81,14 @@ export async function loader({ params, request }: Route.LoaderArgs) {
     throw data("Product not found", { status: 404 });
   }
 
-  const reviewProductIds = await getSharedReviewProductIds(db, product.id);
   const requestedColor = new URL(request.url).searchParams.get("color");
+  const parentSet = await findParentSet(db, product.id);
+  if (parentSet) {
+    const query = requestedColor ? `?color=${encodeURIComponent(requestedColor)}` : "";
+    throw redirect(`/sets/${parentSet.slug}${query}`, 301);
+  }
+
+  const reviewProductIds = await getSharedReviewProductIds(db, product.id);
 
   const [reviewRows, customer, relatedRows] = await Promise.all([
     db.review.findMany({
@@ -92,6 +100,7 @@ export async function loader({ params, request }: Route.LoaderArgs) {
       where: {
         status: "active",
         id: { not: product.id },
+        ...notSetPieceWhere,
         ...(product.categoryId ? { categoryId: product.categoryId } : {}),
       },
       take: 2,
@@ -122,7 +131,15 @@ export async function loader({ params, request }: Route.LoaderArgs) {
   };
 }
 
-export async function action({ request, params }: Route.ActionArgs) {
+export async function action(args: Route.ActionArgs) {
+  return guardAction(
+    "product-detail",
+    () => handleAction(args),
+    "We couldn't post your review right now. Please try again in a moment."
+  );
+}
+
+async function handleAction({ request, params }: Route.ActionArgs) {
   if (!isDatabaseAvailable()) {
     return { error: "Reviews are unavailable right now." };
   }

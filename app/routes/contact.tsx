@@ -1,4 +1,5 @@
 import type { Route } from "./+types/contact";
+import { guardAction } from "~/lib/action-errors.server";
 import { Form, data } from "react-router";
 import { Input, Textarea } from "~/components/ui/Input";
 import { Button } from "~/components/ui/Button";
@@ -22,7 +23,11 @@ export function meta({}: Route.MetaArgs) {
   });
 }
 
-export async function action({ request }: Route.ActionArgs) {
+export async function action(args: Route.ActionArgs) {
+  return guardAction("contact", () => handleAction(args));
+}
+
+async function handleAction({ request }: Route.ActionArgs) {
   const limited = await rateLimit(request, "contact", {
     limit: 5,
     windowMs: 60_000,

@@ -2,10 +2,11 @@ import type { Prisma } from "@prisma/client";
 import { ACCESSORIES_CATEGORY_SLUG } from "~/lib/accessories";
 import { tryDb } from "~/db.server";
 import { richTextToPlainText } from "~/lib/rich-text";
-import { serializeProductForCard } from "~/lib/serialize.server";
+import { serializeProductCardForColor, serializeProductForCard } from "~/lib/serialize.server";
+import { parentSetOf, parentSetSelect } from "~/lib/set-pieces.server";
 import type { ProductCardData } from "~/lib/serialize";
 import { piecePrices } from "~/lib/sets";
-import { collectCardImages, parseVariantImages } from "~/lib/utils";
+import { collectCardImages, parseVariantImages, variantsForColor } from "~/lib/utils";
 
 export const productCardSelect = {
   id: true,
@@ -115,7 +116,8 @@ function sharedColorList(
 }
 
 function toSetCard(
-  bundle: Prisma.BundleGetPayload<{ select: typeof setListSelect }>
+  bundle: Prisma.BundleGetPayload<{ select: typeof setListSelect }>,
+  selectedColor?: string | null
 ): SetCard | null {
   const top = bundle.products.find((item) => item.role === "top")?.product;
   const pants = bundle.products.find((item) => item.role === "pants")?.product;
@@ -129,7 +131,15 @@ function toSetCard(
     bundle.discountType,
     Number(bundle.discountValue)
   );
-  const images = collectCardImages([top.variants, pants.variants], `${bundle.name} set`);
+  const colors = sharedColorList(top.variants, pants.variants);
+  const color =
+    selectedColor && colors.some((option) => option.name === selectedColor)
+      ? selectedColor
+      : null;
+  const images = collectCardImages(
+    [variantsForColor(top.variants, color), variantsForColor(pants.variants, color)],
+    `${bundle.name} set`
+  );
   const sum = topPrice + pantsPrice;
 
   return {
@@ -146,22 +156,27 @@ function toSetCard(
         : null,
       basePrice: prices.total,
       compareAtPrice: prices.total < sum ? sum : null,
-      colors: sharedColorList(top.variants, pants.variants),
+      colors,
       imagePublicId: images[0]?.publicId,
       imageAlt: images[0]?.alt ?? `${bundle.name} set`,
       images,
-      href: `/sets/${bundle.slug}`,
+      href: color
+        ? `/sets/${bundle.slug}?color=${encodeURIComponent(color)}`
+        : `/sets/${bundle.slug}`,
     },
   };
 }
 
-async function loadSetCards(db: NonNullable<ReturnType<typeof tryDb>>) {
+async function loadSetCards(
+  db: NonNullable<ReturnType<typeof tryDb>>,
+  selectedColor?: string | null
+) {
   const bundles = await db.bundle.findMany({
     orderBy: { createdAt: "desc" },
     select: setListSelect,
   });
   return bundles.flatMap((bundle) => {
-    const card = toSetCard(bundle);
+    const card = toSetCard(bundle, selectedColor);
     return card ? [card] : [];
   });
 }
@@ -237,7 +252,7 @@ export async function loadShopListing(opts: {
       createdAt: product.createdAt,
       fabricSlug: product.fabricType?.slug ?? null,
       fabricName: product.fabricType?.name ?? null,
-      card: serializeProductForCard(product),
+      card: serializeProductCardForColor(product, color),
     }));
 
     const filters = deriveFilters(
@@ -266,7 +281,7 @@ export async function loadShopListing(opts: {
     };
   }
 
-  const sets = await loadSetCards(db);
+  const sets = await loadSetCards(db, color);
   const inAudience = opts.categorySlug
     ? sets.filter((set) => set.audience === opts.categorySlug)
     : sets;
@@ -309,7 +324,7 @@ export async function loadShopListing(opts: {
       createdAt: product.createdAt,
       fabricSlug: product.fabricType?.slug ?? null,
       fabricName: product.fabricType?.name ?? null,
-      card: serializeProductForCard(product),
+      card: serializeProductCardForColor(product, color),
     })),
   ];
 
@@ -339,6 +354,36 @@ export async function loadShopListing(opts: {
   };
 }
 
+type ProductWithParentSet = Prisma.ProductGetPayload<{
+  select: typeof productCardSelect & typeof parentSetSelect;
+}>;
+
+/** Swap any top/pants for its set card (once per set), keeping list order. */
+async function cardsPreferringSets(products: ProductWithParentSet[]) {
+  const setSlugs = products.flatMap((product) => {
+    const set = parentSetOf(product);
+    return set ? [set.slug] : [];
+  });
+  const setCards = new Map(
+    (await loadSetCardsBySlugs(setSlugs)).map((card) => [card.slug, card])
+  );
+
+  const seenSets = new Set<string>();
+  const cards: ProductCardData[] = [];
+  for (const product of products) {
+    const set = parentSetOf(product);
+    if (!set) {
+      cards.push(serializeProductForCard(product));
+      continue;
+    }
+    if (seenSets.has(set.slug)) continue;
+    seenSets.add(set.slug);
+    const card = setCards.get(set.slug);
+    if (card) cards.push(card);
+  }
+  return cards;
+}
+
 export async function loadCollectionProducts(slug: string): Promise<ProductCardData[]> {
   const db = tryDb();
   if (!db) return [];
@@ -353,6 +398,7 @@ export async function loadCollectionProducts(slug: string): Promise<ProductCardD
             select: {
               status: true,
               ...productCardSelect,
+              ...parentSetSelect,
             },
           },
         },
@@ -362,9 +408,11 @@ export async function loadCollectionProducts(slug: string): Promise<ProductCardD
 
   if (!collection) return [];
 
-  return collection.products
-    .filter((pc) => pc.product.status === "active")
-    .map((pc) => serializeProductForCard(pc.product));
+  return cardsPreferringSets(
+    collection.products
+      .filter((pc) => pc.product.status === "active")
+      .map((pc) => pc.product)
+  );
 }
 
 export async function loadProductsByCollectionSlugs(slugs: string[]) {
@@ -401,9 +449,11 @@ export async function loadProductGridBlockProducts(content: {
 }) {
   if (content.productSlugs?.length) {
     const bySlug = await resolveProductOrSetCardsBySlugs(content.productSlugs);
-    return content.productSlugs
-      .map((slug) => bySlug.get(slug))
-      .filter((item): item is ProductCardData => item != null);
+    return uniqueCards(
+      content.productSlugs
+        .map((slug) => bySlug.get(slug))
+        .filter((item): item is ProductCardData => item != null)
+    );
   }
   if (content.collectionSlug) {
     return loadCollectionProducts(content.collectionSlug);
@@ -446,10 +496,11 @@ export async function loadProductGridsByBlockId(
 
   const result: Record<string, ProductCardData[]> = {};
   for (const block of slugBlocks) {
-    result[block.id] = block.slugs
-      .map((slug) => bySlug.get(slug))
-      .filter((item): item is ProductCardData => item != null)
-      .map(trimCardImagesForHome);
+    result[block.id] = uniqueCards(
+      block.slugs
+        .map((slug) => bySlug.get(slug))
+        .filter((item): item is ProductCardData => item != null)
+    ).map(trimCardImagesForHome);
   }
   for (const entry of collectionResults) {
     result[entry.id] = entry.products.map(trimCardImagesForHome);
@@ -463,28 +514,50 @@ function trimCardImagesForHome(product: ProductCardData): ProductCardData {
   return { ...product, images: product.images.slice(0, 2) };
 }
 
-async function resolveProductOrSetCardsBySlugs(slugs: string[]) {
-  if (slugs.length === 0) return new Map<string, ProductCardData>();
-  const sets = await loadSetCardsBySlugs(slugs);
-  const found = new Set(sets.map((set) => set.slug));
-  const rest = [...new Set(slugs.filter((slug) => !found.has(slug)))];
-  const products = rest.length ? await loadProductsBySlugs(rest) : [];
-  return new Map([...sets, ...products].map((item) => [item.slug, item]));
+function uniqueCards(cards: ProductCardData[]) {
+  const seen = new Set<string>();
+  return cards.filter((card) => {
+    const key = card.href ?? card.slug;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
-export async function loadProductsBySlugs(slugs: string[]) {
+/** Map each requested slug to a card; top/pants slugs resolve to their set. */
+async function resolveProductOrSetCardsBySlugs(slugs: string[]) {
+  const result = new Map<string, ProductCardData>();
   const db = tryDb();
-  if (!db || slugs.length === 0) return [] as ProductCardData[];
+  if (!db || slugs.length === 0) return result;
 
+  const unique = [...new Set(slugs)];
   const rows = await db.product.findMany({
-    where: { slug: { in: slugs }, status: "active" },
-    select: productCardSelect,
+    where: { slug: { in: unique }, status: "active" },
+    select: { ...productCardSelect, ...parentSetSelect },
   });
+  const pieceSetSlugs = rows.flatMap((row) => {
+    const set = parentSetOf(row);
+    return set ? [set.slug] : [];
+  });
+  const setCards = new Map(
+    (await loadSetCardsBySlugs([...unique, ...pieceSetSlugs])).map((card) => [card.slug, card])
+  );
 
-  const bySlug = new Map(rows.map((row) => [row.slug, serializeProductForCard(row)]));
-  return slugs
-    .map((slug) => bySlug.get(slug))
-    .filter((product): product is ProductCardData => product != null);
+  for (const slug of unique) {
+    const setCard = setCards.get(slug);
+    if (setCard) result.set(slug, setCard);
+  }
+  for (const row of rows) {
+    if (result.has(row.slug)) continue;
+    const set = parentSetOf(row);
+    if (set) {
+      const setCard = setCards.get(set.slug);
+      if (setCard) result.set(row.slug, setCard);
+    } else {
+      result.set(row.slug, serializeProductForCard(row));
+    }
+  }
+  return result;
 }
 
 export async function loadCollectionPage(slug: string) {
@@ -508,6 +581,7 @@ export async function loadCollectionPage(slug: string) {
             select: {
               status: true,
               ...productCardSelect,
+              ...parentSetSelect,
             },
           },
         },
@@ -527,9 +601,11 @@ export async function loadCollectionPage(slug: string) {
       seoTitle: collection.seoTitle,
       seoDescription: collection.seoDescription,
     },
-    products: collection.products
-      .filter((pc) => pc.product.status === "active")
-      .map((pc) => serializeProductForCard(pc.product)),
+    products: await cardsPreferringSets(
+      collection.products
+        .filter((pc) => pc.product.status === "active")
+        .map((pc) => pc.product)
+    ),
     cloudName: process.env.CLOUDINARY_CLOUD_NAME,
   };
 }
@@ -546,7 +622,7 @@ export async function loadShopByColour(selectedColor: string | null) {
     };
   }
 
-  const sets = await loadSetCards(db);
+  const sets = await loadSetCards(db, selectedColor);
   const colorMap = new Map<string, { hex: string; count: number }>();
   for (const set of sets) {
     for (const color of set.card.colors) {

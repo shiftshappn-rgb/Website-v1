@@ -8,9 +8,11 @@ import { buildMeta } from "~/lib/seo";
 import { getCustomer } from "~/lib/session.server";
 import { formatCurrency } from "~/lib/utils";
 
-export function meta({}: Route.MetaArgs) {
+export function meta({ loaderData }: Route.MetaArgs) {
   return buildMeta({
-    title: "Order confirmed — shiftshappn",
+    title: loaderData?.missing
+      ? "Order not found — shiftshappn"
+      : "Order confirmed — shiftshappn",
     description: "Your shiftshappn order has been confirmed.",
     path: "/checkout/success",
   });
@@ -22,17 +24,47 @@ export async function loader({ request }: Route.LoaderArgs) {
   const accessToken = url.searchParams.get("t");
 
   if (!sessionId) {
-    throw data("Missing session", { status: 400 });
+    return data(
+      {
+        order: null,
+        sessionId: null,
+        missing: true,
+        reviewTargets: [] as Array<{ label: string; href: string }>,
+      },
+      { status: 404 }
+    );
   }
 
   const empty = {
     order: null,
     sessionId,
+    missing: false as const,
     reviewTargets: [] as Array<{ label: string; href: string }>,
   };
 
   const db = tryDb();
   if (!db) return empty;
+
+  try {
+    return await loadConfirmedOrder(db, request, sessionId, accessToken, empty);
+  } catch (error) {
+    console.error("[checkout-success] loading order failed:", error);
+    return empty;
+  }
+}
+
+async function loadConfirmedOrder(
+  db: NonNullable<ReturnType<typeof tryDb>>,
+  request: Request,
+  sessionId: string,
+  accessToken: string | null,
+  empty: {
+    order: null;
+    sessionId: string;
+    missing: false;
+    reviewTargets: Array<{ label: string; href: string }>;
+  }
+) {
 
   // Stripe Checkout Session ids are unguessable — allow lookup by that alone.
   if (sessionId.startsWith("cs_")) {
@@ -46,6 +78,7 @@ export async function loader({ request }: Route.LoaderArgs) {
     return {
       order: serializeOrder(order),
       sessionId,
+      missing: false,
       reviewTargets,
     };
   }
@@ -71,6 +104,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   return {
     order: serializeOrder(candidate),
     sessionId,
+    missing: false,
     reviewTargets,
   };
 }
@@ -104,7 +138,36 @@ function serializeOrder(order: {
 }
 
 export default function CheckoutSuccess({ loaderData }: Route.ComponentProps) {
-  const { order, reviewTargets } = loaderData;
+  const { order, reviewTargets, missing } = loaderData;
+
+  if (missing) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-sand px-4 py-16">
+        <div className="w-full max-w-lg text-center">
+          <h1 className="mb-3 font-serif text-3xl text-navy">We couldn&apos;t find that order</h1>
+          <p className="mb-8 text-charcoal/70">
+            This confirmation link is incomplete. If you placed an order, your confirmation
+            email has your order number and delivery code. Signed-in customers can also find it
+            under Orders.
+          </p>
+          <div className="flex flex-col justify-center gap-3 sm:flex-row">
+            <Link
+              to="/account/orders"
+              className="inline-flex items-center justify-center rounded-full bg-navy px-8 py-3 font-medium text-white transition-colors hover:bg-navy/90"
+            >
+              View my orders
+            </Link>
+            <Link
+              to="/shop"
+              className="inline-flex items-center justify-center rounded-full border border-navy px-8 py-3 font-medium text-navy transition-colors hover:bg-navy hover:text-white"
+            >
+              Continue shopping
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-sand px-4 py-16">

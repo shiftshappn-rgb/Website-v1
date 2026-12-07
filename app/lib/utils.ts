@@ -75,6 +75,19 @@ export function parseVariantImages(images: unknown): VariantImage[] {
 
 const CARD_IMAGE_LIMIT = 6;
 
+/** Variants of the chosen colour that have photos; all variants when none do. */
+export function variantsForColor<T extends { colorName: string; images: unknown }>(
+  variants: T[],
+  color: string | null | undefined
+): T[] {
+  if (!color) return variants;
+  const match = variants.filter(
+    (variant) =>
+      variant.colorName === color && parseVariantImages(variant.images).length > 0
+  );
+  return match.length > 0 ? match : variants;
+}
+
 export function collectCardImages(
   groups: Array<Array<{ images: unknown }>>,
   fallbackAlt: string,

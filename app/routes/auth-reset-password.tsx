@@ -1,5 +1,6 @@
 import { Form, Link, data, redirect } from "react-router";
 import type { Route } from "./+types/auth-reset-password";
+import { guardAction } from "~/lib/action-errors.server";
 import { AuthError, AuthShell } from "~/components/auth/AuthShell";
 import { PasswordField } from "~/components/auth/PasswordField";
 import { Button } from "~/components/ui/Button";
@@ -48,7 +49,11 @@ export async function loader({ request }: Route.LoaderArgs) {
   };
 }
 
-export async function action({ request }: Route.ActionArgs) {
+export async function action(args: Route.ActionArgs) {
+  return guardAction("auth-reset-password", () => handleAction(args));
+}
+
+async function handleAction({ request }: Route.ActionArgs) {
   if (!isDatabaseAvailable()) {
     return data(
       { error: "Store unavailable. Please try again later." },

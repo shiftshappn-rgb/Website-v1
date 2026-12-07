@@ -1,5 +1,6 @@
 import { Form, Link, data, useNavigation } from "react-router";
 import type { Route } from "./+types/account-profile";
+import { guardAction } from "~/lib/action-errors.server";
 import { requireCustomer } from "~/lib/session.server";
 import { tryDb } from "~/db.server";
 import {
@@ -51,17 +52,35 @@ export async function loader({ request }: Route.LoaderArgs) {
   }
 
   const [orderAgg, recentOrders] = await Promise.all([
-    db.order.aggregate({
-      where: { customerId: customer.id },
-      _count: { id: true },
-      _sum: { total: true },
-    }),
-    db.order.findMany({
-      where: { customerId: customer.id },
-      orderBy: { createdAt: "desc" },
-      take: 5,
-      include: { items: true },
-    }),
+    db.order
+      .aggregate({
+        where: { customerId: customer.id },
+        _count: { id: true },
+        _sum: { total: true },
+      })
+      .catch((error) => {
+        console.error("[account-profile] order stats failed:", error);
+        return { _count: { id: 0 }, _sum: { total: null } };
+      }),
+    db.order
+      .findMany({
+        where: { customerId: customer.id },
+        orderBy: { createdAt: "desc" },
+        take: 5,
+        select: {
+          id: true,
+          orderNumber: true,
+          total: true,
+          status: true,
+          deliveryCode: true,
+          createdAt: true,
+          items: { select: { quantity: true } },
+        },
+      })
+      .catch((error) => {
+        console.error("[account-profile] recent orders failed:", error);
+        return [];
+      }),
   ]);
 
   const fresh = await db.customer.findUnique({
@@ -107,7 +126,11 @@ export async function loader({ request }: Route.LoaderArgs) {
   };
 }
 
-export async function action({ request }: Route.ActionArgs) {
+export async function action(args: Route.ActionArgs) {
+  return guardAction("account-profile", () => handleAction(args));
+}
+
+async function handleAction({ request }: Route.ActionArgs) {
   const { customer } = await requireCustomer(request);
   const db = tryDb();
   if (!db) {

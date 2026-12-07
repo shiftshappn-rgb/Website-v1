@@ -1,5 +1,6 @@
 import { Form, Link, data, redirect } from "react-router";
 import type { Route } from "./+types/auth-forgot-password";
+import { guardAction } from "~/lib/action-errors.server";
 import { AuthError, AuthShell } from "~/components/auth/AuthShell";
 import { Button } from "~/components/ui/Button";
 import { Input } from "~/components/ui/Input";
@@ -24,7 +25,11 @@ export async function loader({ request }: Route.LoaderArgs) {
   return { dbAvailable: isDatabaseAvailable() };
 }
 
-export async function action({ request }: Route.ActionArgs) {
+export async function action(args: Route.ActionArgs) {
+  return guardAction("auth-forgot-password", () => handleAction(args));
+}
+
+async function handleAction({ request }: Route.ActionArgs) {
   if (!isDatabaseAvailable()) {
     return data(
       { error: "Store unavailable. Please try again later." },

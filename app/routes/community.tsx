@@ -1,5 +1,6 @@
 import { Form, Link, useActionData } from "react-router";
 import type { Route } from "./+types/community";
+import { guardAction } from "~/lib/action-errors.server";
 import { Button } from "~/components/ui/Button";
 import { Input, Textarea } from "~/components/ui/Input";
 import { isDatabaseAvailable, tryDb } from "~/db.server";
@@ -57,7 +58,11 @@ export async function loader({ request }: Route.LoaderArgs) {
   };
 }
 
-export async function action({ request }: Route.ActionArgs) {
+export async function action(args: Route.ActionArgs) {
+  return guardAction("community", () => handleAction(args));
+}
+
+async function handleAction({ request }: Route.ActionArgs) {
   if (!isDatabaseAvailable()) {
     return { error: "Community posts are unavailable right now." };
   }

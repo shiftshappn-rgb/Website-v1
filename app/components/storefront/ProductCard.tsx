@@ -25,13 +25,14 @@ function ColorSwatches({
   colors: Array<{ name: string; hex: string }>;
 }) {
   if (colors.length === 0) return null;
+  const basePath = (slug.startsWith("/") ? slug : `/products/${slug}`).split("?")[0];
 
   return (
     <div className="mt-2 flex items-center gap-1.5">
       {colors.slice(0, 5).map((color) => (
         <Link
           key={color.name}
-          to={`${slug.startsWith("/") ? slug : `/products/${slug}`}?color=${encodeURIComponent(color.name)}`}
+          to={`${basePath}?color=${encodeURIComponent(color.name)}`}
           prefetch="intent"
           title={color.name}
           aria-label={`View ${color.name}`}
