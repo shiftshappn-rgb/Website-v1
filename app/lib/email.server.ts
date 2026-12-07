@@ -1,20 +1,61 @@
+import nodemailer, { type Transporter } from "nodemailer";
 import { Resend } from "resend";
 
 let resend: Resend | null = null;
+let gmail: Transporter | null = null;
 
 const DEFAULT_FROM = "shiftshappn <orders@shiftshappn.com>";
+const SENDER_NAME = "ShiftsHappn";
+
+function env(name: string) {
+  return (process.env[name] ?? "").trim();
+}
+
+function gmailCredentials() {
+  const user = env("GMAIL_USER");
+  // Google shows app passwords in groups of four; spaces are not part of it.
+  const pass = env("GMAIL_APP_PASSWORD").replace(/\s+/g, "");
+  return user && pass ? { user, pass } : null;
+}
+
+/** Gmail when its credentials are set (unless EMAIL_PROVIDER=resend), otherwise Resend. */
+function emailProvider(): "gmail" | "resend" {
+  const forced = env("EMAIL_PROVIDER").toLowerCase();
+  if (forced === "resend") return "resend";
+  if (forced === "gmail") return "gmail";
+  return gmailCredentials() ? "gmail" : "resend";
+}
 
 function getResend() {
   if (!resend) {
-    const key = (process.env.RESEND_API_KEY ?? "").trim();
+    const key = env("RESEND_API_KEY");
     if (!key) return null;
     resend = new Resend(key);
   }
   return resend;
 }
 
+function getGmail() {
+  if (!gmail) {
+    const auth = gmailCredentials();
+    if (!auth) return null;
+    gmail = nodemailer.createTransport({ service: "gmail", auth });
+  }
+  return gmail;
+}
+
 function getFromAddress() {
-  return (process.env.EMAIL_FROM ?? DEFAULT_FROM).trim() || DEFAULT_FROM;
+  return env("EMAIL_FROM") || DEFAULT_FROM;
+}
+
+export function getSupportEmail() {
+  return (
+    env("SUPPORT_EMAIL") || env("CONTACT_EMAIL") || gmailCredentials()?.user || "hello@shiftshappn.com"
+  );
+}
+
+function getReplyTo() {
+  return env("EMAIL_REPLY_TO") || getSupportEmail();
 }
 
 export async function sendContactMessage(input: {
@@ -22,11 +63,9 @@ export async function sendContactMessage(input: {
   email: string;
   message: string;
 }): Promise<void> {
-  const supportTo =
-    (process.env.SUPPORT_EMAIL ?? process.env.CONTACT_EMAIL ?? "").trim() ||
-    "hello@shiftshappn.com";
   const sent = await sendEmail({
-    to: supportTo,
+    to: getSupportEmail(),
+    replyTo: input.email,
     label: "contact form",
     subject: `Contact form: ${input.name}`,
     html: `
@@ -47,29 +86,69 @@ async function sendEmail(input: {
   subject: string;
   html: string;
   bcc?: string[];
+  replyTo?: string;
   label: string;
 }): Promise<boolean> {
+  const replyTo = input.replyTo || getReplyTo();
+
+  if (emailProvider() === "gmail") {
+    const transport = getGmail();
+    const auth = gmailCredentials();
+    if (!transport || !auth) {
+      console.log(`[email] Gmail not configured, skipping ${input.label}`);
+      return false;
+    }
+    try {
+      const info = await transport.sendMail({
+        // Gmail only sends as the signed-in account.
+        from: { name: SENDER_NAME, address: auth.user },
+        to: input.to,
+        bcc: input.bcc,
+        replyTo,
+        subject: input.subject,
+        html: input.html,
+      });
+      console.log(`[email] ${input.label} sent via Gmail (id ${info.messageId})`);
+      return true;
+    } catch (error) {
+      console.error(
+        `[email] ${input.label} failed via Gmail:`,
+        error instanceof Error ? error.message : error
+      );
+      return false;
+    }
+  }
+
   const client = getResend();
   if (!client) {
     console.log(`[email] Resend not configured, skipping ${input.label}`);
     return false;
   }
 
-  const { data, error } = await client.emails.send({
-    from: getFromAddress(),
-    to: input.to,
-    bcc: input.bcc,
-    subject: input.subject,
-    html: input.html,
-  });
+  try {
+    const { data, error } = await client.emails.send({
+      from: getFromAddress(),
+      to: input.to,
+      bcc: input.bcc,
+      replyTo,
+      subject: input.subject,
+      html: input.html,
+    });
 
-  if (error) {
-    console.error(`[email] ${input.label} failed:`, error.message ?? error);
+    if (error) {
+      console.error(`[email] ${input.label} failed via Resend:`, error.message ?? error);
+      return false;
+    }
+
+    console.log(`[email] ${input.label} sent via Resend`, data?.id ? `(id ${data.id})` : "");
+    return true;
+  } catch (error) {
+    console.error(
+      `[email] ${input.label} failed via Resend:`,
+      error instanceof Error ? error.message : error
+    );
     return false;
   }
-
-  console.log(`[email] ${input.label} sent`, data?.id ? `(id ${data.id})` : "");
-  return true;
 }
 
 function escapeHtml(value: string) {
