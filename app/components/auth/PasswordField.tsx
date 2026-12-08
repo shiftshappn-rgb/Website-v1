@@ -9,8 +9,12 @@ export function PasswordField({
   helperText,
   error,
   minLength,
+  maxLength,
   required = true,
   defaultValue,
+  value,
+  onChange,
+  onBlur,
   className,
 }: {
   label?: string;
@@ -19,12 +23,17 @@ export function PasswordField({
   helperText?: string;
   error?: string;
   minLength?: number;
+  maxLength?: number;
   required?: boolean;
   defaultValue?: string;
+  value?: string;
+  onChange?: (value: string) => void;
+  onBlur?: () => void;
   className?: string;
 }) {
   const id = useId();
   const [visible, setVisible] = useState(false);
+  const controlled = value !== undefined;
 
   return (
     <div className={cn("space-y-1", className)}>
@@ -39,7 +48,15 @@ export function PasswordField({
           autoComplete={autoComplete}
           required={required}
           minLength={minLength}
-          defaultValue={defaultValue}
+          maxLength={maxLength}
+          {...(controlled
+            ? {
+                value,
+                onChange: (event: React.ChangeEvent<HTMLInputElement>) =>
+                  onChange?.(event.target.value),
+              }
+            : { defaultValue })}
+          onBlur={onBlur}
           aria-invalid={error ? true : undefined}
           aria-describedby={
             error ? `${id}-error` : helperText ? `${id}-hint` : undefined
