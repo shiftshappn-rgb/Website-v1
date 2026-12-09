@@ -1,4 +1,4 @@
-import { isRouteErrorResponse, Outlet, useNavigation } from "react-router";
+import { data, isRouteErrorResponse, Outlet, useNavigation } from "react-router";
 import type { Route } from "./+types/storefront-layout";
 import { ErrorPage } from "~/components/ErrorPage";
 import { NavigationProgress } from "~/components/NavigationProgress";
@@ -8,8 +8,13 @@ import { Footer } from "~/components/storefront/Footer";
 import { Navbar } from "~/components/storefront/Navbar";
 import { tryDb } from "~/db.server";
 import { getActiveMonthlyOffer } from "~/lib/commerce.server";
+import { hasCustomerSessionCookie } from "~/lib/http-cache";
 import { getCustomerNav } from "~/lib/session.server";
 import { cn } from "~/lib/utils";
+
+export function headers({ loaderHeaders }: Route.HeadersArgs) {
+  return loaderHeaders;
+}
 
 export async function loader({ request }: Route.LoaderArgs) {
   const cloudName = process.env.CLOUDINARY_CLOUD_NAME ?? null;
@@ -22,7 +27,7 @@ export async function loader({ request }: Route.LoaderArgs) {
       : Promise.resolve(null),
   ]);
 
-  return {
+  const payload = {
     cloudName,
     customer: customer
       ? { id: customer.id, name: customer.name, email: customer.email }
@@ -37,6 +42,17 @@ export async function loader({ request }: Route.LoaderArgs) {
         }
       : null,
   };
+
+  // Keep logged-in HTML out of shared CDN caches (layout includes the Navbar customer).
+  if (hasCustomerSessionCookie(request) || payload.customer) {
+    return data(payload, {
+      headers: { "Cache-Control": "private, no-store" },
+    });
+  }
+
+  return data(payload, {
+    headers: { Vary: "Cookie" },
+  });
 }
 
 export default function StorefrontLayout({ loaderData }: Route.ComponentProps) {

@@ -9,7 +9,7 @@ import {
   listCatalogSetsForPacks,
   parsePackItemEntries,
   resolvePackItemEntries,
-  savePackItems,
+  updatePackWithItems,
 } from "~/lib/packs-admin.server";
 import { requireAdmin } from "~/lib/session.server";
 import { slugify } from "~/lib/utils";
@@ -56,10 +56,17 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     }))
   );
 
+  const includeProductIds = items
+    .filter((item): item is Extract<typeof item, { kind: "product" }> => item.kind === "product")
+    .map((item) => item.productId);
+  const includeBundleIds = items
+    .filter((item): item is Extract<typeof item, { kind: "set" }> => item.kind === "set")
+    .map((item) => item.bundleId);
+
   return {
     dbAvailable: true as const,
-    catalog: await listCatalogProductsForPacks(),
-    setsCatalog: await listCatalogSetsForPacks(),
+    catalog: await listCatalogProductsForPacks({ includeProductIds }),
+    setsCatalog: await listCatalogSetsForPacks({ includeBundleIds }),
     pack: {
       id: pack.id,
       name: pack.name,
@@ -107,11 +114,11 @@ export async function action({ request, params }: Route.ActionArgs) {
   }
 
   try {
-    await db.pack.update({
-      where: { id },
-      data: { name, slug, description, discountType, discountValue, status },
-    });
-    await savePackItems(id, entries);
+    await updatePackWithItems(
+      id,
+      { name, slug, description, discountType, discountValue, status },
+      entries
+    );
     return { success: "Bundle saved." };
   } catch (error) {
     if (

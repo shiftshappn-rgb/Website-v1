@@ -206,13 +206,22 @@ export async function loader({ params }: Route.LoaderArgs) {
 
   if (resolved.length < 1) throw data("Bundle not found", { status: 404 });
 
-  const units: BundleUnit[] = resolved.map((unit) => {
+  // Index-suffixed keys so the same product can appear twice (e.g. two underscrub colours).
+  const productOccurrence = new Map<string, number>();
+  const units: BundleUnit[] = resolved.map((unit, index) => {
     if (unit.kind === "product") {
+      const occurrence = (productOccurrence.get(unit.id) ?? 0) + 1;
+      productOccurrence.set(unit.id, occurrence);
+      const duplicateCount = resolved.filter(
+        (row) => row.kind === "product" && row.id === unit.id
+      ).length;
+      const name =
+        duplicateCount > 1 ? `${unit.name} (${occurrence})` : unit.name;
       return {
         kind: "product" as const,
-        key: `product:${unit.id}`,
+        key: `product:${unit.id}:${index}`,
         id: unit.id,
-        name: unit.name,
+        name,
         basePrice: unit.basePrice,
         isPrimary: unit.isPrimary,
         variants: mapVariants(unit.basePrice, unit.variants as PieceVariant[]),
@@ -220,7 +229,7 @@ export async function loader({ params }: Route.LoaderArgs) {
     }
     return {
       kind: "set" as const,
-      key: `set:${unit.bundleId}`,
+      key: `set:${unit.bundleId}:${index}`,
       bundleId: unit.bundleId,
       name: unit.name,
       isPrimary: unit.isPrimary,
@@ -353,7 +362,15 @@ export default function BundleDetail({ loaderData }: Route.ComponentProps) {
     0
   );
   const allChosen = readyLines.length === expectedLineCount;
-  const allReady = allChosen && readyLines.every((line) => line.variant.inventoryQty > 0);
+  const variantDemand = new Map<string, number>();
+  for (const line of readyLines) {
+    variantDemand.set(line.variant.id, (variantDemand.get(line.variant.id) ?? 0) + 1);
+  }
+  const stockOk = readyLines.every((line) => {
+    const need = variantDemand.get(line.variant.id) ?? 1;
+    return line.variant.inventoryQty >= need;
+  });
+  const allReady = allChosen && stockOk;
   const canAdd = allChosen && allReady;
 
   const estimateParts = pack.units.flatMap((unit) => {
@@ -387,9 +404,20 @@ export default function BundleDetail({ loaderData }: Route.ComponentProps) {
     const pick = setPicks[unit.key];
     return !pick?.color || !pick.topSize || !pick.pantsSize;
   });
-  const oos = readyLines.find((line) => line.variant.inventoryQty <= 0);
+  const oos = readyLines.find((line) => {
+    const need = variantDemand.get(line.variant.id) ?? 1;
+    return line.variant.inventoryQty < need;
+  });
   const maxQty = canAdd
-    ? Math.max(1, Math.min(...readyLines.map((line) => line.variant.inventoryQty)))
+    ? Math.max(
+        1,
+        Math.min(
+          ...readyLines.map((line) => {
+            const need = variantDemand.get(line.variant.id) ?? 1;
+            return Math.floor(line.variant.inventoryQty / need);
+          })
+        )
+      )
     : 1;
 
   const images = useMemo(() => {

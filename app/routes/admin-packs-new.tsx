@@ -2,12 +2,12 @@ import { Link, redirect, useActionData } from "react-router";
 import type { Route } from "./+types/admin-packs-new";
 import { DatabaseUnavailable } from "~/components/admin/DatabaseUnavailable";
 import { PackForm } from "~/components/admin/PackForm";
-import { db, isDatabaseAvailable } from "~/db.server";
+import { isDatabaseAvailable } from "~/db.server";
 import {
+  createPackWithItems,
   listCatalogProductsForPacks,
   listCatalogSetsForPacks,
   parsePackItemEntries,
-  savePackItems,
 } from "~/lib/packs-admin.server";
 import { requireAdmin } from "~/lib/session.server";
 import { slugify } from "~/lib/utils";
@@ -48,10 +48,10 @@ export async function action({ request }: Route.ActionArgs) {
   }
 
   try {
-    const pack = await db.pack.create({
-      data: { name, slug, description, discountType, discountValue, status },
-    });
-    await savePackItems(pack.id, entries);
+    const pack = await createPackWithItems(
+      { name, slug, description, discountType, discountValue, status },
+      entries
+    );
     return redirect(`/admin/packs/${pack.id}`);
   } catch (error) {
     if (

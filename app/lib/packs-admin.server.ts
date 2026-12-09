@@ -1,5 +1,17 @@
-import { db } from "~/db.server";
+import type { PackStatus, Prisma } from "@prisma/client";
+import { db, isHttpDbAdapter, runWithDbTransaction } from "~/db.server";
 import { allocatePrices } from "~/lib/sets";
+
+type DbWriter = Prisma.TransactionClient;
+
+type PackWriteData = {
+  name: string;
+  slug: string;
+  description: string | null;
+  discountType: "fixed" | "percent";
+  discountValue: number;
+  status: PackStatus;
+};
 
 export type PackCatalogProduct = {
   id: string;
@@ -149,9 +161,27 @@ export function packPricing(
   };
 }
 
-export async function listCatalogProductsForPacks(): Promise<PackCatalogProduct[]> {
+export async function listCatalogProductsForPacks(opts?: {
+  /** Keep these on the list even if they are scrub tops/pants (legacy pack lines). */
+  includeProductIds?: string[];
+}): Promise<PackCatalogProduct[]> {
+  const includeProductIds = [...new Set((opts?.includeProductIds ?? []).filter(Boolean))];
+  // Scrub tops/pants belong in sets — keep this list for accessories, underscrubs, etc.
   const products = await db.product.findMany({
-    where: { status: { in: ["active", "draft"] } },
+    where: {
+      status: { in: ["active", "draft"] },
+      OR: [
+        ...(includeProductIds.length > 0 ? [{ id: { in: includeProductIds } }] : []),
+        {
+          NOT: {
+            OR: [
+              { category: { slug: { endsWith: "-tops" } } },
+              { category: { slug: { endsWith: "-pants" } } },
+            ],
+          },
+        },
+      ],
+    },
     orderBy: { name: "asc" },
     select: productSelect,
   });
@@ -163,7 +193,11 @@ export async function listCatalogProductsForPacks(): Promise<PackCatalogProduct[
   }));
 }
 
-export async function listCatalogSetsForPacks(): Promise<PackCatalogSet[]> {
+export async function listCatalogSetsForPacks(opts?: {
+  /** Keep these on the list even if top/pants are archived (legacy pack lines). */
+  includeBundleIds?: string[];
+}): Promise<PackCatalogSet[]> {
+  const includeBundleIds = [...new Set((opts?.includeBundleIds ?? []).filter(Boolean))];
   const bundles = await db.bundle.findMany({
     orderBy: { name: "asc" },
     include: {
@@ -179,7 +213,10 @@ export async function listCatalogSetsForPacks(): Promise<PackCatalogSet[]> {
     const top = bundle.products.find((item) => item.role === "top")?.product;
     const pants = bundle.products.find((item) => item.role === "pants")?.product;
     if (!top || !pants) return [];
-    if (top.status === "archived" || pants.status === "archived") return [];
+    const forceInclude = includeBundleIds.includes(bundle.id);
+    if (!forceInclude && (top.status === "archived" || pants.status === "archived")) {
+      return [];
+    }
 
     return [
       {
@@ -194,18 +231,20 @@ export async function listCatalogSetsForPacks(): Promise<PackCatalogSet[]> {
   });
 }
 
-export async function savePackItems(packId: string, entries: PackItemEntry[]) {
-  const unique = new Map<string, PackItemEntry>();
+async function normalizePackItemList(entries: PackItemEntry[]): Promise<PackItemEntry[]> {
+  // Sets stay unique; the same product may appear more than once (e.g. two underscrub colours).
+  const list: PackItemEntry[] = [];
+  const seenSets = new Set<string>();
   for (const entry of entries) {
-    if (entry.kind === "product") {
-      if (!entry.productId) continue;
-      unique.set(`product:${entry.productId}`, entry);
-    } else {
-      if (!entry.bundleId) continue;
-      unique.set(`set:${entry.bundleId}`, entry);
+    if (entry.kind === "set") {
+      if (!entry.bundleId || seenSets.has(entry.bundleId)) continue;
+      seenSets.add(entry.bundleId);
+      list.push(entry);
+      continue;
     }
+    if (!entry.productId) continue;
+    list.push(entry);
   }
-  const list = [...unique.values()];
   if (list.length < 2) {
     throw new Error("A bundle needs at least two items (for example a scrub set plus an accessory).");
   }
@@ -214,9 +253,13 @@ export async function savePackItems(packId: string, entries: PackItemEntry[]) {
     throw new Error("Mark exactly one item as primary.");
   }
 
-  const productIds = list
-    .filter((entry): entry is Extract<PackItemEntry, { kind: "product" }> => entry.kind === "product")
-    .map((entry) => entry.productId);
+  const productIds = [
+    ...new Set(
+      list
+        .filter((entry): entry is Extract<PackItemEntry, { kind: "product" }> => entry.kind === "product")
+        .map((entry) => entry.productId)
+    ),
+  ];
   const bundleIds = list
     .filter((entry): entry is Extract<PackItemEntry, { kind: "set" }> => entry.kind === "set")
     .map((entry) => entry.bundleId);
@@ -240,14 +283,13 @@ export async function savePackItems(packId: string, entries: PackItemEntry[]) {
     }
   }
 
-  const ordered = [
-    ...list.filter((entry) => entry.isPrimary),
-    ...list.filter((entry) => !entry.isPrimary),
-  ];
+  return list;
+}
 
-  await db.packItem.deleteMany({ where: { packId } });
-  for (const [index, entry] of ordered.entries()) {
-    await db.packItem.create({
+async function replacePackItems(tx: DbWriter, packId: string, list: PackItemEntry[]) {
+  await tx.packItem.deleteMany({ where: { packId } });
+  for (const [index, entry] of list.entries()) {
+    await tx.packItem.create({
       data: {
         packId,
         productId: entry.kind === "product" ? entry.productId : null,
@@ -257,6 +299,47 @@ export async function savePackItems(packId: string, entries: PackItemEntry[]) {
       },
     });
   }
+}
+
+export async function savePackItems(packId: string, entries: PackItemEntry[]) {
+  const list = await normalizePackItemList(entries);
+  await runWithDbTransaction(db, async (tx) => {
+    await replacePackItems(tx, packId, list);
+  });
+}
+
+export async function createPackWithItems(data: PackWriteData, entries: PackItemEntry[]) {
+  const list = await normalizePackItemList(entries);
+
+  // Neon HTTP has no interactive transactions — compensate by deleting an orphan pack.
+  if (isHttpDbAdapter()) {
+    const pack = await db.pack.create({ data });
+    try {
+      await replacePackItems(db, pack.id, list);
+      return pack;
+    } catch (error) {
+      await db.pack.delete({ where: { id: pack.id } }).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  return runWithDbTransaction(db, async (tx) => {
+    const pack = await tx.pack.create({ data });
+    await replacePackItems(tx, pack.id, list);
+    return pack;
+  });
+}
+
+export async function updatePackWithItems(
+  packId: string,
+  data: PackWriteData,
+  entries: PackItemEntry[]
+) {
+  const list = await normalizePackItemList(entries);
+  await runWithDbTransaction(db, async (tx) => {
+    await tx.pack.update({ where: { id: packId }, data });
+    await replacePackItems(tx, packId, list);
+  });
 }
 
 /** @deprecated Prefer savePackItems — kept for call sites still using product-only entries. */
@@ -277,6 +360,7 @@ export async function savePackProducts(
 export function parsePackItemEntries(formData: FormData): PackItemEntry[] {
   const kinds = formData.getAll("itemKinds").map(String);
   const ids = formData.getAll("itemIds").map(String);
+  const keys = formData.getAll("itemKeys").map(String);
   const primaryKey = String(formData.get("primaryItemKey") ?? "").trim();
 
   const entries: PackItemEntry[] = [];
@@ -284,17 +368,19 @@ export function parsePackItemEntries(formData: FormData): PackItemEntry[] {
     const kind = kinds[index];
     const id = ids[index]?.trim();
     if (!id) continue;
+    const lineKey = keys[index]?.trim();
     if (kind === "set") {
       entries.push({
         kind: "set",
         bundleId: id,
-        isPrimary: primaryKey === `set:${id}`,
+        isPrimary: primaryKey === (lineKey || `set:${id}`),
       });
     } else if (kind === "product") {
       entries.push({
         kind: "product",
         productId: id,
-        isPrimary: primaryKey === `product:${id}`,
+        // Prefer explicit line key so duplicate products can each be primary-marked.
+        isPrimary: primaryKey === (lineKey || `product:${id}`),
       });
     }
   }
@@ -303,7 +389,7 @@ export function parsePackItemEntries(formData: FormData): PackItemEntry[] {
   if (entries.length === 0) {
     const productIds = formData.getAll("productIds").map(String).filter(Boolean);
     const primaryId = String(formData.get("primaryProductId") ?? "").trim();
-    return [...new Set(productIds)].map((productId) => ({
+    return productIds.map((productId) => ({
       kind: "product" as const,
       productId,
       isPrimary: productId === primaryId,
