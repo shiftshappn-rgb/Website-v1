@@ -1,7 +1,7 @@
 import type { Route } from "./+types/shop-accessories";
 import { ShopListingPage } from "~/components/storefront/ShopListingPage";
 import { loadAccessoryProducts } from "~/lib/packs.server";
-import { catalogHeaders } from "~/lib/http-cache";
+import { catalogHeadersRespectingParent } from "~/lib/http-cache";
 import { buildMeta } from "~/lib/seo";
 
 export function meta({}: Route.MetaArgs) {
@@ -12,8 +12,8 @@ export function meta({}: Route.MetaArgs) {
   });
 }
 
-export function headers() {
-  return catalogHeaders();
+export function headers({ parentHeaders }: Route.HeadersArgs) {
+  return catalogHeadersRespectingParent(parentHeaders);
 }
 
 export async function loader() {

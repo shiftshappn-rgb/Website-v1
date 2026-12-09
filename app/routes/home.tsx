@@ -13,7 +13,7 @@ import {
 } from "~/lib/demo-data.server";
 import type { PackShowcaseSummary } from "~/lib/packs";
 import { loadPackShowcaseBySlugs } from "~/lib/packs.server";
-import { catalogHeaders } from "~/lib/http-cache";
+import { catalogHeadersRespectingParent } from "~/lib/http-cache";
 import { buildMeta, JsonLd, organizationJsonLd } from "~/lib/seo";
 
 export function meta(): Route.MetaDescriptors {
@@ -25,8 +25,8 @@ export function meta(): Route.MetaDescriptors {
   });
 }
 
-export function headers() {
-  return catalogHeaders();
+export function headers({ parentHeaders }: Route.HeadersArgs) {
+  return catalogHeadersRespectingParent(parentHeaders);
 }
 
 function toProductSummary(product: (typeof demoProducts)[number]): ProductSummary {

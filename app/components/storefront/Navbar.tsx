@@ -1,4 +1,4 @@
-import { Link, useLocation } from "react-router";
+import { Form, Link, useLocation } from "react-router";
 import { ShoppingBag, Search, User, Menu } from "lucide-react";
 import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import { useCart } from "~/lib/cart";
@@ -157,14 +157,19 @@ function AccountMenu({
               Orders
             </Link>
             <div className="my-1.5 border-t border-charcoal/10" />
-            <Link
-              to="/auth/logout"
-              role="menuitem"
-              className={cn(linkClass, "text-terracotta hover:text-terracotta")}
-              onClick={() => setOpen(false)}
-            >
-              Log out
-            </Link>
+            <Form method="post" action="/auth/logout" role="none">
+              <button
+                type="submit"
+                role="menuitem"
+                className={cn(
+                  linkClass,
+                  "w-full text-left text-terracotta hover:text-terracotta"
+                )}
+                onClick={() => setOpen(false)}
+              >
+                Log out
+              </button>
+            </Form>
           </>
         ) : (
           <>

@@ -1,4 +1,4 @@
-import { Form, data } from "react-router";
+import { data } from "react-router";
 import type { Route } from "./+types/checkout";
 import { tryDb } from "~/db.server";
 import {
@@ -21,7 +21,7 @@ import { useCheckout } from "~/lib/checkout-context";
 import { useCart } from "~/lib/cart";
 import { formatCurrency, cn } from "~/lib/utils";
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useLoaderData, useRouteLoaderData } from "react-router";
+import { Link, useFetcher, useNavigate, useLoaderData, useRouteLoaderData } from "react-router";
 import { Button } from "~/components/ui/shadcn-button";
 import { Input as ShadInput } from "~/components/ui/shadcn-input";
 import { Badge } from "~/components/ui/shadcn-badge";
@@ -332,6 +332,7 @@ function CheckoutForm() {
   const { items: cartItems } = useCart();
   const { updatePhase1, setCartItems, nextPhase } = useCheckout();
   const navigate = useNavigate();
+  const logout = useFetcher();
   const [isHydrated, setIsHydrated] = useState(false);
   const isLoggedIn = !!loggedInCustomer;
 
@@ -515,9 +516,16 @@ function CheckoutForm() {
                     <p className="text-xs text-[#666] mt-0.5">{loggedInCustomer.email}</p>
                     <p className="text-xs text-[#888] mt-2">
                       Your order will be linked to your account.{" "}
-                      <Link to="/auth/logout" className="text-[#1b2a4a] underline underline-offset-2">
+                      <button
+                        type="button"
+                        disabled={logout.state !== "idle"}
+                        onClick={() =>
+                          logout.submit(null, { method: "post", action: "/auth/logout" })
+                        }
+                        className="text-[#1b2a4a] underline underline-offset-2 disabled:opacity-60"
+                      >
                         Sign out
-                      </Link>
+                      </button>
                     </p>
                   </div>
                 </div>

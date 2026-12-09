@@ -22,7 +22,7 @@ export type PackFormCatalogSet = {
 };
 
 export type PackFormItem =
-  | { kind: "product"; productId: string; isPrimary: boolean }
+  | { kind: "product"; productId: string; isPrimary: boolean; lineId: string }
   | { kind: "set"; bundleId: string; isPrimary: boolean };
 
 export type PackFormValues = {
@@ -33,15 +33,25 @@ export type PackFormValues = {
   discountType?: "fixed" | "percent" | string;
   discountValue?: number;
   status?: string;
-  items?: PackFormItem[];
+  items?: Array<
+    | { kind: "product"; productId: string; isPrimary: boolean; lineId?: string }
+    | { kind: "set"; bundleId: string; isPrimary: boolean }
+  >;
   /** @deprecated Prefer items */
   products?: Array<{ productId: string; isPrimary: boolean }>;
 };
 
 type LineKey = string;
 
+function newLineId() {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
+    return crypto.randomUUID();
+  }
+  return `line-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
 function itemKey(item: PackFormItem): LineKey {
-  return item.kind === "set" ? `set:${item.bundleId}` : `product:${item.productId}`;
+  return item.kind === "set" ? `set:${item.bundleId}` : `product:${item.productId}:${item.lineId}`;
 }
 
 function parseKey(key: LineKey): PackFormItem | null {
@@ -49,9 +59,46 @@ function parseKey(key: LineKey): PackFormItem | null {
     return { kind: "set", bundleId: key.slice(4), isPrimary: false };
   }
   if (key.startsWith("product:")) {
-    return { kind: "product", productId: key.slice(8), isPrimary: false };
+    const rest = key.slice("product:".length);
+    const sep = rest.indexOf(":");
+    if (sep === -1) {
+      // Legacy product:<id> without a line instance
+      return { kind: "product", productId: rest, lineId: rest, isPrimary: false };
+    }
+    return {
+      kind: "product",
+      productId: rest.slice(0, sep),
+      lineId: rest.slice(sep + 1),
+      isPrimary: false,
+    };
   }
   return null;
+}
+
+function normalizeInitialItems(
+  pack?: PackFormValues
+): PackFormItem[] {
+  if (pack?.items?.length) {
+    return pack.items.map((item, index) => {
+      if (item.kind === "set") {
+        return { kind: "set", bundleId: item.bundleId, isPrimary: item.isPrimary };
+      }
+      return {
+        kind: "product",
+        productId: item.productId,
+        isPrimary: item.isPrimary,
+        lineId: item.lineId ?? `existing-${index}`,
+      };
+    });
+  }
+  return (
+    pack?.products?.map((item, index) => ({
+      kind: "product" as const,
+      productId: item.productId,
+      isPrimary: item.isPrimary,
+      lineId: `existing-${index}`,
+    })) ?? []
+  );
 }
 
 export function PackForm({
@@ -67,15 +114,7 @@ export function PackForm({
   submitLabel: string;
   cancelHref?: string;
 }) {
-  const initialItems: PackFormItem[] =
-    pack?.items ??
-    pack?.products?.map((item) => ({
-      kind: "product" as const,
-      productId: item.productId,
-      isPrimary: item.isPrimary,
-    })) ??
-    [];
-
+  const initialItems = normalizeInitialItems(pack);
   const initialKeys = initialItems.map(itemKey);
   const initialPrimary =
     initialItems.find((item) => item.isPrimary)
@@ -107,7 +146,17 @@ export function PackForm({
       if (!parsed) return null;
       if (parsed.kind === "set") {
         const set = setById.get(parsed.bundleId);
-        if (!set) return null;
+        if (!set) {
+          return {
+            key,
+            kind: "set" as const,
+            id: parsed.bundleId,
+            name: "Unavailable scrub set",
+            detail: "Missing from catalog — remove it, or restore the set before saving.",
+            basePrice: 0,
+            missing: true,
+          };
+        }
         return {
           key,
           kind: "set" as const,
@@ -115,10 +164,21 @@ export function PackForm({
           name: `${set.name} set`,
           detail: `${set.topName} + ${set.pantsName}`,
           basePrice: set.basePrice,
+          missing: false,
         };
       }
       const product = productById.get(parsed.productId);
-      if (!product) return null;
+      if (!product) {
+        return {
+          key,
+          kind: "product" as const,
+          id: parsed.productId,
+          name: "Unavailable product",
+          detail: "Missing from catalog — remove it before saving.",
+          basePrice: 0,
+          missing: true,
+        };
+      }
       return {
         key,
         kind: "product" as const,
@@ -126,9 +186,12 @@ export function PackForm({
         name: product.name,
         detail: null as string | null,
         basePrice: product.basePrice,
+        missing: false,
       };
     })
     .filter((row): row is NonNullable<typeof row> => Boolean(row));
+
+  const hasMissingItems = selected.some((row) => row.missing);
 
   const availableSets = useMemo(() => {
     const q = setQuery.trim().toLowerCase();
@@ -143,15 +206,24 @@ export function PackForm({
     });
   }, [selectedKeys, setQuery, setsCatalog]);
 
+  const selectedProductCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const key of selectedKeys) {
+      const parsed = parseKey(key);
+      if (parsed?.kind !== "product") continue;
+      counts.set(parsed.productId, (counts.get(parsed.productId) ?? 0) + 1);
+    }
+    return counts;
+  }, [selectedKeys]);
+
   const availableProducts = useMemo(() => {
     const q = productQuery.trim().toLowerCase();
     return catalog.filter((product) => {
-      if (selectedKeys.includes(`product:${product.id}`)) return false;
       if (product.status !== "active") return false;
       if (!q) return true;
       return product.name.toLowerCase().includes(q);
     });
-  }, [catalog, productQuery, selectedKeys]);
+  }, [catalog, productQuery]);
 
   const discountNum = Number(discountValue);
   const safeDiscount = Number.isFinite(discountNum) && discountNum >= 0 ? discountNum : 0;
@@ -208,6 +280,7 @@ export function PackForm({
       <input type="hidden" name="primaryItemKey" value={primaryKey} />
       {selected.map((row) => (
         <span key={row.key}>
+          <input type="hidden" name="itemKeys" value={row.key} />
           <input type="hidden" name="itemKinds" value={row.kind} />
           <input type="hidden" name="itemIds" value={row.id} />
         </span>
@@ -311,8 +384,9 @@ export function PackForm({
         <div>
           <h2 className="font-serif text-lg text-navy">Add other products</h2>
           <p className="mt-1 text-sm text-charcoal/60">
-            Accessories or standalone pieces. A bundle needs at least two units total (two sets, or
-            a set plus a product, or two products).
+            Accessories and underscrubs (scrub tops and pants are added via sets above). You can add
+            the same product more than once — for example two underscrub colours. A bundle needs at
+            least two units total.
           </p>
         </div>
 
@@ -320,36 +394,44 @@ export function PackForm({
           label="Search products"
           value={productQuery}
           onChange={(event) => setProductQuery(event.target.value)}
-          placeholder="Type to filter active products"
+          placeholder="Type to filter accessories or underscrubs"
         />
         {availableProducts.length === 0 ? (
           <p className="rounded-lg bg-sand/70 px-4 py-3 text-sm text-charcoal/70">
             {productQuery.trim()
-              ? "No matching products left to add."
-              : "No active products available to add."}
+              ? "No matching products."
+              : "No active accessories or underscrubs available to add."}
           </p>
         ) : (
           <ul className="divide-y divide-charcoal/10 rounded-lg border border-charcoal/10">
-            {availableProducts.slice(0, 40).map((product) => (
-              <li
-                key={product.id}
-                className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5"
-              >
-                <div className="min-w-0">
-                  <p className="font-medium text-charcoal">{product.name}</p>
-                  <p className="text-sm text-charcoal/55">{formatCurrency(product.basePrice)}</p>
-                </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="shrink-0"
-                  onClick={() => addKey(`product:${product.id}`, product.name)}
+            {availableProducts.slice(0, 40).map((product) => {
+              const already = selectedProductCounts.get(product.id) ?? 0;
+              return (
+                <li
+                  key={product.id}
+                  className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5"
                 >
-                  Add product
-                </Button>
-              </li>
-            ))}
+                  <div className="min-w-0">
+                    <p className="font-medium text-charcoal">{product.name}</p>
+                    <p className="text-sm text-charcoal/55">
+                      {formatCurrency(product.basePrice)}
+                      {already > 0 ? ` · in bundle ×${already}` : ""}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="shrink-0"
+                    onClick={() =>
+                      addKey(`product:${product.id}:${newLineId()}`, product.name)
+                    }
+                  >
+                    {already > 0 ? "Add another" : "Add product"}
+                  </Button>
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>
@@ -383,7 +465,11 @@ export function PackForm({
                   key={row.key}
                   className={cn(
                     "flex flex-wrap items-center gap-3 rounded-lg border px-3 py-2.5",
-                    isPrimary ? "border-navy/30 bg-navy/5" : "border-charcoal/10 bg-white"
+                    row.missing
+                      ? "border-red-200 bg-red-50"
+                      : isPrimary
+                        ? "border-navy/30 bg-navy/5"
+                        : "border-charcoal/10 bg-white"
                   )}
                 >
                   <div className="min-w-0 flex-1">
@@ -394,19 +480,25 @@ export function PackForm({
                           Set
                         </span>
                       )}
-                      {isPrimary && (
+                      {row.missing && (
+                        <span className="ml-2 text-xs font-semibold uppercase tracking-wide text-red-700">
+                          Missing
+                        </span>
+                      )}
+                      {isPrimary && !row.missing && (
                         <span className="ml-2 text-xs font-semibold uppercase tracking-wide text-navy">
                           Primary
                         </span>
                       )}
                     </p>
-                    <p className="text-sm text-charcoal/55">
-                      {row.detail ? `${row.detail} · ` : ""}
-                      {formatCurrency(row.basePrice)}
+                    <p className={cn("text-sm", row.missing ? "text-red-700/80" : "text-charcoal/55")}>
+                      {row.missing
+                        ? row.detail
+                        : `${row.detail ? `${row.detail} · ` : ""}${formatCurrency(row.basePrice)}`}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    {!isPrimary && (
+                    {!isPrimary && !row.missing && (
                       <button
                         type="button"
                         onClick={() => setPrimaryKey(row.key)}
@@ -500,7 +592,10 @@ export function PackForm({
       </section>
 
       <div className="flex flex-wrap gap-3">
-        <Button type="submit" disabled={selectedKeys.length < 2 || !primaryKey}>
+        <Button
+          type="submit"
+          disabled={selectedKeys.length < 2 || !primaryKey || hasMissingItems}
+        >
           {submitLabel}
         </Button>
         <Link
@@ -510,6 +605,11 @@ export function PackForm({
           Cancel
         </Link>
       </div>
+      {hasMissingItems && (
+        <p className="text-sm text-red-700">
+          Remove unavailable items from Bundle contents before saving.
+        </p>
+      )}
       {selectedKeys.length < 2 && (
         <p className="text-sm text-charcoal/55">
           Add at least two items (two sets, or a set plus a product) to save this bundle.

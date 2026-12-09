@@ -1,4 +1,4 @@
-import { Link } from "react-router";
+import { Form, Link } from "react-router";
 import type { Route } from "./+types/account";
 import { requireCustomer } from "~/lib/session.server";
 import { tryDb } from "~/db.server";
@@ -123,14 +123,14 @@ export default function Account({ loaderData }: Route.ComponentProps) {
         </section>
       )}
 
-      <form action="/auth/logout" method="post" className="mt-12">
+      <Form method="post" action="/auth/logout" className="mt-12">
         <button
           type="submit"
           className="text-sm text-charcoal/60 hover:text-red-600 transition-colors"
         >
           Sign out
         </button>
-      </form>
+      </Form>
     </div>
   );
 }
