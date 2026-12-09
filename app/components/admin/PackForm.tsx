@@ -86,6 +86,7 @@ export function PackForm({
   const [primaryKey, setPrimaryKey] = useState(initialPrimary);
   const [productQuery, setProductQuery] = useState("");
   const [setQuery, setSetQuery] = useState("");
+  const [justAdded, setJustAdded] = useState<string | null>(null);
   const [discountType, setDiscountType] = useState<"fixed" | "percent">(
     pack?.discountType === "percent" ? "percent" : "fixed"
   );
@@ -161,13 +162,23 @@ export function PackForm({
     safeDiscount
   ).total;
 
-  function addKey(key: LineKey) {
-    if (!key || selectedKeys.includes(key)) return;
+  function addKey(key: LineKey, label?: string) {
+    if (!key) return;
+    let added = false;
     setSelectedKeys((current) => {
-      const next = [...current, key];
-      if (!primaryKey) setPrimaryKey(key);
-      return next;
+      if (current.includes(key)) return current;
+      added = true;
+      return [...current, key];
     });
+    setPrimaryKey((currentPrimary) => currentPrimary || key);
+    if (label) {
+      // Defer so we only toast when the key was actually new.
+      queueMicrotask(() => {
+        if (!added) return;
+        setJustAdded(label);
+        window.setTimeout(() => setJustAdded((msg) => (msg === label ? null : msg)), 2500);
+      });
+    }
   }
 
   function removeKey(key: LineKey) {
@@ -205,8 +216,8 @@ export function PackForm({
       <section className="space-y-4 rounded-xl border border-charcoal/10 bg-white p-5">
         <h2 className="font-serif text-lg text-navy">Details</h2>
         <p className="text-sm text-charcoal/60">
-          Bundles are promo offers. Add a scrub set first, then extras. Shoppers configure the set as
-          one unit on the bundle page.
+          Bundles are promo offers. Add one or more scrub sets and/or products. Shoppers configure
+          each set as one unit on the bundle page.
         </p>
         <div className="grid gap-4 sm:grid-cols-2">
           <Input label="Name" name="name" required defaultValue={pack?.name} />
@@ -230,39 +241,31 @@ export function PackForm({
         </Select>
       </section>
 
+      {justAdded ? (
+        <p
+          className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
+          role="status"
+        >
+          Added <span className="font-medium">{justAdded}</span> to this bundle. You can add more
+          sets or products below — they all stay in Bundle contents.
+        </p>
+      ) : null}
+
       <section className="space-y-4 rounded-xl border border-charcoal/10 bg-white p-5">
         <div>
-          <h2 className="font-serif text-lg text-navy">Add a scrub set</h2>
+          <h2 className="font-serif text-lg text-navy">Add scrub sets</h2>
           <p className="mt-1 text-sm text-charcoal/60">
-            Attaches the whole top + pants set as one unit. Create sets under Admin → Sets.
+            Each set is top + pants as one unit. You can add more than one set. Already-added sets
+            leave this list and appear under Bundle contents.
           </p>
         </div>
-        <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
-          <Input
-            label="Search sets"
-            value={setQuery}
-            onChange={(event) => setSetQuery(event.target.value)}
-            placeholder="Filter scrub sets"
-          />
-          <div className="flex items-end">
-            <Select
-              label="Add set"
-              value=""
-              onChange={(event) => {
-                if (event.target.value) addKey(`set:${event.target.value}`);
-              }}
-              className="min-w-[12rem]"
-            >
-              <option value="">Choose…</option>
-              {availableSets.slice(0, 40).map((set) => (
-                <option key={set.id} value={set.id}>
-                  {set.name} set · {formatCurrency(set.basePrice)}
-                </option>
-              ))}
-            </Select>
-          </div>
-        </div>
-        {setsCatalog.length === 0 && (
+        <Input
+          label="Search sets"
+          value={setQuery}
+          onChange={(event) => setSetQuery(event.target.value)}
+          placeholder="Filter scrub sets"
+        />
+        {setsCatalog.length === 0 ? (
           <p className="rounded-lg bg-sand/70 px-4 py-3 text-sm text-charcoal/70">
             No scrub sets yet.{" "}
             <Link to="/admin/sets/new" className="font-medium text-navy underline-offset-4 hover:underline">
@@ -270,6 +273,37 @@ export function PackForm({
             </Link>{" "}
             first, then come back.
           </p>
+        ) : availableSets.length === 0 ? (
+          <p className="rounded-lg bg-sand/70 px-4 py-3 text-sm text-charcoal/70">
+            {setQuery.trim()
+              ? "No matching sets left to add. Clear search or pick from Bundle contents."
+              : "Every available set is already in this bundle."}
+          </p>
+        ) : (
+          <ul className="divide-y divide-charcoal/10 rounded-lg border border-charcoal/10">
+            {availableSets.slice(0, 40).map((set) => (
+              <li
+                key={set.id}
+                className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5"
+              >
+                <div className="min-w-0">
+                  <p className="font-medium text-charcoal">{set.name} set</p>
+                  <p className="text-sm text-charcoal/55">
+                    {set.topName} + {set.pantsName} · {formatCurrency(set.basePrice)}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="shrink-0"
+                  onClick={() => addKey(`set:${set.id}`, `${set.name} set`)}
+                >
+                  Add set
+                </Button>
+              </li>
+            ))}
+          </ul>
         )}
       </section>
 
@@ -277,55 +311,68 @@ export function PackForm({
         <div>
           <h2 className="font-serif text-lg text-navy">Add other products</h2>
           <p className="mt-1 text-sm text-charcoal/60">
-            Accessories or standalone pieces. Need at least two units total (set + product, or two
-            products).
+            Accessories or standalone pieces. A bundle needs at least two units total (two sets, or
+            a set plus a product, or two products).
           </p>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
-          <Input
-            label="Search products"
-            value={productQuery}
-            onChange={(event) => setProductQuery(event.target.value)}
-            placeholder="Type to filter active products"
-            list="pack-product-suggestions"
-          />
-          <div className="flex items-end">
-            <Select
-              label="Add product"
-              value=""
-              onChange={(event) => {
-                if (event.target.value) addKey(`product:${event.target.value}`);
-              }}
-              className="min-w-[12rem]"
-            >
-              <option value="">Choose…</option>
-              {availableProducts.slice(0, 40).map((product) => (
-                <option key={product.id} value={product.id}>
-                  {product.name} · {formatCurrency(product.basePrice)}
-                </option>
-              ))}
-            </Select>
-          </div>
-        </div>
-        <datalist id="pack-product-suggestions">
-          {availableProducts.slice(0, 40).map((product) => (
-            <option key={product.id} value={product.name} />
-          ))}
-        </datalist>
+        <Input
+          label="Search products"
+          value={productQuery}
+          onChange={(event) => setProductQuery(event.target.value)}
+          placeholder="Type to filter active products"
+        />
+        {availableProducts.length === 0 ? (
+          <p className="rounded-lg bg-sand/70 px-4 py-3 text-sm text-charcoal/70">
+            {productQuery.trim()
+              ? "No matching products left to add."
+              : "No active products available to add."}
+          </p>
+        ) : (
+          <ul className="divide-y divide-charcoal/10 rounded-lg border border-charcoal/10">
+            {availableProducts.slice(0, 40).map((product) => (
+              <li
+                key={product.id}
+                className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5"
+              >
+                <div className="min-w-0">
+                  <p className="font-medium text-charcoal">{product.name}</p>
+                  <p className="text-sm text-charcoal/55">{formatCurrency(product.basePrice)}</p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="shrink-0"
+                  onClick={() => addKey(`product:${product.id}`, product.name)}
+                >
+                  Add product
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       <section className="space-y-4 rounded-xl border border-charcoal/10 bg-white p-5">
         <div>
-          <h2 className="font-serif text-lg text-navy">Bundle contents</h2>
+          <h2 className="font-serif text-lg text-navy">
+            Bundle contents
+            {selected.length > 0 ? (
+              <span className="ml-2 text-base font-sans font-normal text-charcoal/50">
+                ({selected.length})
+              </span>
+            ) : null}
+          </h2>
           <p className="mt-1 text-sm text-charcoal/60">
-            Mark one item as primary — it leads the card collage and gallery.
+            Everything in this bundle stays here until you remove it. Mark one item as primary — it
+            leads the card collage and gallery.
           </p>
         </div>
 
         {selected.length === 0 ? (
           <p className="rounded-lg bg-sand/70 px-4 py-3 text-sm text-charcoal/70">
-            No items yet. Add a scrub set and/or products above.
+            No items yet. Use Add scrub sets or Add other products above.
           </p>
         ) : (
           <ul className="space-y-2">
@@ -465,7 +512,7 @@ export function PackForm({
       </div>
       {selectedKeys.length < 2 && (
         <p className="text-sm text-charcoal/55">
-          Add at least two items (for example a scrub set plus an accessory) to save this bundle.
+          Add at least two items (two sets, or a set plus a product) to save this bundle.
         </p>
       )}
     </Form>
