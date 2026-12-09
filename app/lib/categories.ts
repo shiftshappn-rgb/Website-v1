@@ -48,6 +48,17 @@ export function audienceShopPath(category: {
     return { name: "Accessories", path: "/shop/accessories" };
   }
 
+  const leafSlug = category.slug.trim().toLowerCase();
+  if (leafSlug === "jumpsuit" || leafSlug.endsWith("-jumpsuit")) {
+    const audienceSlug = category.parent?.slug;
+    if (audienceSlug === "women" || audienceSlug === "men") {
+      return {
+        name: category.parent?.name ?? audienceSlug,
+        path: `/shop/${audienceSlug}`,
+      };
+    }
+  }
+
   const audienceSlug = category.parent?.slug ?? category.slug;
   const audienceName =
     category.parent?.name ??

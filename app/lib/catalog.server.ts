@@ -1,9 +1,10 @@
 import type { Prisma } from "@prisma/client";
 import { ACCESSORIES_CATEGORY_SLUG } from "~/lib/accessories";
+import { jumpsuitCategoryWhere } from "~/lib/jumpsuits";
 import { tryDb } from "~/db.server";
 import { richTextToPlainText } from "~/lib/rich-text";
 import { serializeProductCardForColor, serializeProductForCard } from "~/lib/serialize.server";
-import { parentSetOf, parentSetSelect } from "~/lib/set-pieces.server";
+import { notSetPieceWhere, parentSetOf, parentSetSelect } from "~/lib/set-pieces.server";
 import type { ProductCardData } from "~/lib/serialize";
 import { piecePrices } from "~/lib/sets";
 import { collectCardImages, parseVariantImages, variantsForColor } from "~/lib/utils";
@@ -286,12 +287,14 @@ export async function loadShopListing(opts: {
     ? sets.filter((set) => set.audience === opts.categorySlug)
     : sets;
 
-  // Scrub tops/pants sell as sets only. Underscrubs + accessories sell as products.
-  // Shop all: sets + accessories + all underscrubs.
-  // Women/Men: audience sets + that audience's underscrubs.
+  // Scrub tops/pants sell as sets only.
+  // Standalone: accessories, underscrubs, jumpsuits (never set pieces).
+  // Shop all: sets + accessories + underscrubs + jumpsuits.
+  // Women/Men: audience sets + that audience's underscrubs + jumpsuits.
   const standaloneProducts = await db.product.findMany({
     where: {
       status: "active",
+      ...notSetPieceWhere,
       OR: [
         ...(opts.categorySlug
           ? []
@@ -304,6 +307,7 @@ export async function loadShopListing(opts: {
               : {}),
           },
         },
+        { category: jumpsuitCategoryWhere(opts.categorySlug) },
       ],
     },
     select: {

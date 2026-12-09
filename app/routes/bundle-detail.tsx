@@ -206,8 +206,9 @@ export async function loader({ params }: Route.LoaderArgs) {
 
   if (resolved.length < 1) throw data("Bundle not found", { status: 404 });
 
-  // Index-suffixed keys so the same product can appear twice (e.g. two underscrub colours).
+  // Index-suffixed keys so the same product/set can appear twice (e.g. two colours).
   const productOccurrence = new Map<string, number>();
+  const setOccurrence = new Map<string, number>();
   const units: BundleUnit[] = resolved.map((unit, index) => {
     if (unit.kind === "product") {
       const occurrence = (productOccurrence.get(unit.id) ?? 0) + 1;
@@ -227,11 +228,18 @@ export async function loader({ params }: Route.LoaderArgs) {
         variants: mapVariants(unit.basePrice, unit.variants as PieceVariant[]),
       };
     }
+    const occurrence = (setOccurrence.get(unit.bundleId) ?? 0) + 1;
+    setOccurrence.set(unit.bundleId, occurrence);
+    const duplicateCount = resolved.filter(
+      (row) => row.kind === "set" && row.bundleId === unit.bundleId
+    ).length;
+    const name =
+      duplicateCount > 1 ? `${unit.name} (${occurrence})` : unit.name;
     return {
       kind: "set" as const,
       key: `set:${unit.bundleId}:${index}`,
       bundleId: unit.bundleId,
-      name: unit.name,
+      name,
       isPrimary: unit.isPrimary,
       top: {
         id: unit.top.id,
