@@ -232,13 +232,11 @@ export async function listCatalogSetsForPacks(opts?: {
 }
 
 async function normalizePackItemList(entries: PackItemEntry[]): Promise<PackItemEntry[]> {
-  // Sets stay unique; the same product may appear more than once (e.g. two underscrub colours).
+  // Same set or product may appear more than once (e.g. two colours on the storefront).
   const list: PackItemEntry[] = [];
-  const seenSets = new Set<string>();
   for (const entry of entries) {
     if (entry.kind === "set") {
-      if (!entry.bundleId || seenSets.has(entry.bundleId)) continue;
-      seenSets.add(entry.bundleId);
+      if (!entry.bundleId) continue;
       list.push(entry);
       continue;
     }
@@ -260,9 +258,13 @@ async function normalizePackItemList(entries: PackItemEntry[]): Promise<PackItem
         .map((entry) => entry.productId)
     ),
   ];
-  const bundleIds = list
-    .filter((entry): entry is Extract<PackItemEntry, { kind: "set" }> => entry.kind === "set")
-    .map((entry) => entry.bundleId);
+  const bundleIds = [
+    ...new Set(
+      list
+        .filter((entry): entry is Extract<PackItemEntry, { kind: "set" }> => entry.kind === "set")
+        .map((entry) => entry.bundleId)
+    ),
+  ];
 
   if (productIds.length > 0) {
     const found = await db.product.findMany({

@@ -23,7 +23,7 @@ export type PackFormCatalogSet = {
 
 export type PackFormItem =
   | { kind: "product"; productId: string; isPrimary: boolean; lineId: string }
-  | { kind: "set"; bundleId: string; isPrimary: boolean };
+  | { kind: "set"; bundleId: string; isPrimary: boolean; lineId: string };
 
 export type PackFormValues = {
   id?: string;
@@ -35,7 +35,7 @@ export type PackFormValues = {
   status?: string;
   items?: Array<
     | { kind: "product"; productId: string; isPrimary: boolean; lineId?: string }
-    | { kind: "set"; bundleId: string; isPrimary: boolean }
+    | { kind: "set"; bundleId: string; isPrimary: boolean; lineId?: string }
   >;
   /** @deprecated Prefer items */
   products?: Array<{ productId: string; isPrimary: boolean }>;
@@ -51,12 +51,25 @@ function newLineId() {
 }
 
 function itemKey(item: PackFormItem): LineKey {
-  return item.kind === "set" ? `set:${item.bundleId}` : `product:${item.productId}:${item.lineId}`;
+  return item.kind === "set"
+    ? `set:${item.bundleId}:${item.lineId}`
+    : `product:${item.productId}:${item.lineId}`;
 }
 
 function parseKey(key: LineKey): PackFormItem | null {
   if (key.startsWith("set:")) {
-    return { kind: "set", bundleId: key.slice(4), isPrimary: false };
+    const rest = key.slice("set:".length);
+    const sep = rest.indexOf(":");
+    if (sep === -1) {
+      // Legacy set:<id> without a line instance
+      return { kind: "set", bundleId: rest, lineId: rest, isPrimary: false };
+    }
+    return {
+      kind: "set",
+      bundleId: rest.slice(0, sep),
+      lineId: rest.slice(sep + 1),
+      isPrimary: false,
+    };
   }
   if (key.startsWith("product:")) {
     const rest = key.slice("product:".length);
@@ -81,7 +94,12 @@ function normalizeInitialItems(
   if (pack?.items?.length) {
     return pack.items.map((item, index) => {
       if (item.kind === "set") {
-        return { kind: "set", bundleId: item.bundleId, isPrimary: item.isPrimary };
+        return {
+          kind: "set",
+          bundleId: item.bundleId,
+          isPrimary: item.isPrimary,
+          lineId: item.lineId ?? `existing-${index}`,
+        };
       }
       return {
         kind: "product",
@@ -193,18 +211,15 @@ export function PackForm({
 
   const hasMissingItems = selected.some((row) => row.missing);
 
-  const availableSets = useMemo(() => {
-    const q = setQuery.trim().toLowerCase();
-    return setsCatalog.filter((set) => {
-      if (selectedKeys.includes(`set:${set.id}`)) return false;
-      if (!q) return true;
-      return (
-        set.name.toLowerCase().includes(q) ||
-        set.topName.toLowerCase().includes(q) ||
-        set.pantsName.toLowerCase().includes(q)
-      );
-    });
-  }, [selectedKeys, setQuery, setsCatalog]);
+  const selectedSetCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const key of selectedKeys) {
+      const parsed = parseKey(key);
+      if (parsed?.kind !== "set") continue;
+      counts.set(parsed.bundleId, (counts.get(parsed.bundleId) ?? 0) + 1);
+    }
+    return counts;
+  }, [selectedKeys]);
 
   const selectedProductCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -215,6 +230,18 @@ export function PackForm({
     }
     return counts;
   }, [selectedKeys]);
+
+  const availableSets = useMemo(() => {
+    const q = setQuery.trim().toLowerCase();
+    return setsCatalog.filter((set) => {
+      if (!q) return true;
+      return (
+        set.name.toLowerCase().includes(q) ||
+        set.topName.toLowerCase().includes(q) ||
+        set.pantsName.toLowerCase().includes(q)
+      );
+    });
+  }, [setQuery, setsCatalog]);
 
   const availableProducts = useMemo(() => {
     const q = productQuery.trim().toLowerCase();
@@ -234,7 +261,7 @@ export function PackForm({
     safeDiscount
   ).total;
 
-  function addKey(key: LineKey, label?: string) {
+  function addKey(key: LineKey, label?: string, options?: { again?: boolean }) {
     if (!key) return;
     let added = false;
     setSelectedKeys((current) => {
@@ -244,11 +271,14 @@ export function PackForm({
     });
     setPrimaryKey((currentPrimary) => currentPrimary || key);
     if (label) {
+      const toastLabel = options?.again
+        ? `${label} — shoppers pick colour for each line`
+        : label;
       // Defer so we only toast when the key was actually new.
       queueMicrotask(() => {
         if (!added) return;
-        setJustAdded(label);
-        window.setTimeout(() => setJustAdded((msg) => (msg === label ? null : msg)), 2500);
+        setJustAdded(toastLabel);
+        window.setTimeout(() => setJustAdded((msg) => (msg === toastLabel ? null : msg)), 2500);
       });
     }
   }
@@ -289,8 +319,9 @@ export function PackForm({
       <section className="space-y-4 rounded-xl border border-charcoal/10 bg-white p-5">
         <h2 className="font-serif text-lg text-navy">Details</h2>
         <p className="text-sm text-charcoal/60">
-          Bundles are promo offers. Add one or more scrub sets and/or products. Shoppers configure
-          each set as one unit on the bundle page.
+          Bundles are promo offers. Add scrub sets and/or products below. On the storefront, shoppers
+          pick colour and size for each line separately — add the same set or underscrub twice when
+          you want two colours in one bundle.
         </p>
         <div className="grid gap-4 sm:grid-cols-2">
           <Input label="Name" name="name" required defaultValue={pack?.name} />
@@ -319,8 +350,8 @@ export function PackForm({
           className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
           role="status"
         >
-          Added <span className="font-medium">{justAdded}</span> to this bundle. You can add more
-          sets or products below — they all stay in Bundle contents.
+          Added <span className="font-medium">{justAdded}</span>. It stays under Bundle contents —
+          use Add another for a second colour of the same item.
         </p>
       ) : null}
 
@@ -328,8 +359,9 @@ export function PackForm({
         <div>
           <h2 className="font-serif text-lg text-navy">Add scrub sets</h2>
           <p className="mt-1 text-sm text-charcoal/60">
-            Each set is top + pants as one unit. You can add more than one set. Already-added sets
-            leave this list and appear under Bundle contents.
+            Each set is top + pants as one configure unit. Add different sets, or use{" "}
+            <span className="font-medium text-charcoal/80">Add another</span> on the same set so
+            shoppers can pick two colours (for example Nova navy and Nova black).
           </p>
         </div>
         <Input
@@ -349,33 +381,41 @@ export function PackForm({
         ) : availableSets.length === 0 ? (
           <p className="rounded-lg bg-sand/70 px-4 py-3 text-sm text-charcoal/70">
             {setQuery.trim()
-              ? "No matching sets left to add. Clear search or pick from Bundle contents."
-              : "Every available set is already in this bundle."}
+              ? "No matching sets. Clear search to see the full list."
+              : "No scrub sets available."}
           </p>
         ) : (
           <ul className="divide-y divide-charcoal/10 rounded-lg border border-charcoal/10">
-            {availableSets.slice(0, 40).map((set) => (
-              <li
-                key={set.id}
-                className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5"
-              >
-                <div className="min-w-0">
-                  <p className="font-medium text-charcoal">{set.name} set</p>
-                  <p className="text-sm text-charcoal/55">
-                    {set.topName} + {set.pantsName} · {formatCurrency(set.basePrice)}
-                  </p>
-                </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="shrink-0"
-                  onClick={() => addKey(`set:${set.id}`, `${set.name} set`)}
+            {availableSets.slice(0, 40).map((set) => {
+              const already = selectedSetCounts.get(set.id) ?? 0;
+              return (
+                <li
+                  key={set.id}
+                  className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5"
                 >
-                  Add set
-                </Button>
-              </li>
-            ))}
+                  <div className="min-w-0">
+                    <p className="font-medium text-charcoal">{set.name} set</p>
+                    <p className="text-sm text-charcoal/55">
+                      {set.topName} + {set.pantsName} · {formatCurrency(set.basePrice)}
+                      {already > 0 ? ` · in bundle ×${already}` : ""}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="shrink-0"
+                    onClick={() =>
+                      addKey(`set:${set.id}:${newLineId()}`, `${set.name} set`, {
+                        again: already > 0,
+                      })
+                    }
+                  >
+                    {already > 0 ? "Add another" : "Add set"}
+                  </Button>
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>
@@ -384,9 +424,10 @@ export function PackForm({
         <div>
           <h2 className="font-serif text-lg text-navy">Add other products</h2>
           <p className="mt-1 text-sm text-charcoal/60">
-            Accessories and underscrubs (scrub tops and pants are added via sets above). You can add
-            the same product more than once — for example two underscrub colours. A bundle needs at
-            least two units total.
+            Accessories and underscrubs (scrub tops and pants belong in sets above). Use{" "}
+            <span className="font-medium text-charcoal/80">Add another</span> on the same product for
+            two colours — for example Iris Underscrub spring green and blush. A bundle needs at least
+            two units total.
           </p>
         </div>
 
@@ -424,7 +465,9 @@ export function PackForm({
                     size="sm"
                     className="shrink-0"
                     onClick={() =>
-                      addKey(`product:${product.id}:${newLineId()}`, product.name)
+                      addKey(`product:${product.id}:${newLineId()}`, product.name, {
+                        again: already > 0,
+                      })
                     }
                   >
                     {already > 0 ? "Add another" : "Add product"}
@@ -447,8 +490,8 @@ export function PackForm({
             ) : null}
           </h2>
           <p className="mt-1 text-sm text-charcoal/60">
-            Everything in this bundle stays here until you remove it. Mark one item as primary — it
-            leads the card collage and gallery.
+            Each row is one configure unit on the storefront. Duplicate names are intentional (two
+            colours). Mark one item as primary — it leads the card collage and gallery.
           </p>
         </div>
 
