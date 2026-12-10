@@ -80,7 +80,7 @@ export async function action({ request }: Route.ActionArgs) {
   for (const item of cartItems) {
     if (isGiftCardItem(item)) {
       const amount = item.giftAmount ?? item.price;
-      if (!Number.isFinite(amount) || amount < 10) {
+      if (!Number.isFinite(amount) || amount < 1) {
         return data({ error: "Invalid gift card amount." }, { status: 400 });
       }
       lineItems.push({
