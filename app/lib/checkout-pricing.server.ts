@@ -104,7 +104,7 @@ export async function repriceCart(
   const items = validated.items;
   const requested = new Map<string, number>();
   for (const item of items) {
-    if (item.kind === "gift_card") continue;
+    if (item.kind === "gift_card" || item.productId === "gift-card") continue;
     requested.set(item.variantId, (requested.get(item.variantId) ?? 0) + item.quantity);
   }
 
@@ -114,7 +114,9 @@ export async function repriceCart(
   const buyingGiftCard = items.some((i) => i.kind === "gift_card");
 
   for (const item of items) {
-    if (item.kind === "gift_card") {
+    const isGiftCard =
+      item.kind === "gift_card" || item.productId === "gift-card";
+    if (isGiftCard) {
       hasGiftCards = true;
       const amount = item.giftAmount ?? item.price;
       if (
@@ -494,13 +496,18 @@ export async function redeemGiftCardAtomic(
   if (!card || card.status !== "active") return false;
   const balance = Number(card.balance);
   if (balance < amount) return false;
+  const nextBalance = roundMoney(balance - amount);
   const updated = await db.giftCard.updateMany({
     where: {
       id: card.id,
       status: "active",
       balance: { gte: amount },
     },
-    data: { balance: roundMoney(balance - amount) },
+    data: {
+      balance: nextBalance,
+      // Fully spent codes cannot be reused.
+      ...(nextBalance <= 0 ? { status: "disabled" as const } : {}),
+    },
   });
   return updated.count === 1;
 }

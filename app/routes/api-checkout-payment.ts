@@ -375,7 +375,8 @@ export async function action({ request }: Route.ActionArgs) {
           }
         }
 
-        if (customerId && quote.hasProducts) {
+        // Earn points on product and gift-card spend (signed-in customers only).
+        if (customerId) {
           const points = Math.max(0, Math.floor(quote.subtotal));
           if (points > 0) {
             await db.customer.update({
@@ -423,8 +424,8 @@ export async function action({ request }: Route.ActionArgs) {
                 orderId: order.id,
               },
             });
-            if (item.recipientEmail) {
-              try {
+            try {
+              if (item.recipientEmail) {
                 await sendGiftCardEmail({
                   to: item.recipientEmail,
                   code,
@@ -432,10 +433,28 @@ export async function action({ request }: Route.ActionArgs) {
                   note: item.giftNote,
                   fromLabel: giftFromLabel,
                   isRecipient: true,
+                  bcc: orderEmail || undefined,
                 });
-              } catch (error) {
-                console.error("Gift card email failed:", error);
+                if (orderEmail && orderEmail !== item.recipientEmail) {
+                  await sendGiftCardEmail({
+                    to: orderEmail,
+                    code,
+                    amount: formatCurrency(amount),
+                    note: item.giftNote,
+                    isRecipient: false,
+                  });
+                }
+              } else if (orderEmail) {
+                await sendGiftCardEmail({
+                  to: orderEmail,
+                  code,
+                  amount: formatCurrency(amount),
+                  note: item.giftNote,
+                  isRecipient: false,
+                });
               }
+            } catch (error) {
+              console.error("Gift card email failed:", error);
             }
           }
         }
