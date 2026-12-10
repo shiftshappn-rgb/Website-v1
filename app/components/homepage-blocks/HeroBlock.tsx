@@ -89,7 +89,13 @@ export function HeroBlock({
           </div>
 
           {images.length > 0 ? (
-            <div className="hero-models-slot pointer-events-none absolute inset-y-0 right-0 z-30 w-[min(72%,46rem)] overflow-hidden sm:w-[min(62%,52rem)]">
+            <div
+              className={`hero-models-slot pointer-events-none absolute inset-y-0 right-0 z-30 overflow-hidden ${
+                images.length >= 3
+                  ? "w-[min(78%,52rem)] sm:w-[min(70%,58rem)]"
+                  : "w-[min(72%,46rem)] sm:w-[min(62%,52rem)]"
+              }`}
+            >
               <div className="hero-model-floor hero-model-floor--right" />
               <div
                 className={`hero-model-shell hero-model-shell--right absolute inset-0${
