@@ -12,13 +12,23 @@ export async function claimGuestOrdersByEmail(
   const normalized = email.trim().toLowerCase();
   if (!normalized || !customerId) return 0;
 
-  const result = await db.order.updateMany({
+  // Avoid updateMany — Prisma wraps it in a txn that Neon HTTP rejects.
+  const guests = await db.order.findMany({
     where: {
       customerId: null,
       email: { equals: normalized, mode: "insensitive" },
     },
-    data: { customerId },
+    select: { id: true },
   });
 
-  return result.count;
+  let count = 0;
+  for (const order of guests) {
+    await db.order.update({
+      where: { id: order.id },
+      data: { customerId },
+    });
+    count += 1;
+  }
+
+  return count;
 }

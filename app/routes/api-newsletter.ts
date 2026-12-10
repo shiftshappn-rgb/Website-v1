@@ -42,10 +42,17 @@ export async function action({ request }: { request: Request }) {
     });
 
     // Also mark existing customer accounts when present.
-    await db.customer.updateMany({
+    // Avoid updateMany — Prisma wraps it in a txn that Neon HTTP rejects.
+    const customers = await db.customer.findMany({
       where: { email },
-      data: { marketingOptIn: true },
+      select: { id: true },
     });
+    for (const customer of customers) {
+      await db.customer.update({
+        where: { id: customer.id },
+        data: { marketingOptIn: true },
+      });
+    }
   } catch (error) {
     console.error("[api-newsletter] signup failed:", error);
     return Response.json(

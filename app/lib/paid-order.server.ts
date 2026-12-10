@@ -138,18 +138,20 @@ export async function recordPaidOrder(db: Db, input: RecordPaidOrderInput) {
 
       for (const item of input.items) {
         if (item.kind !== "product" || !blankToNull(item.variantId)) continue;
-        const reserved = await tx.productVariant.updateMany({
-          where: {
-            id: item.variantId!,
-            inventoryQty: { gte: item.quantity },
-          },
-          data: { inventoryQty: { decrement: item.quantity } },
+        // Avoid updateMany — Prisma wraps it in a txn that Neon HTTP rejects.
+        const variant = await tx.productVariant.findUnique({
+          where: { id: item.variantId! },
+          select: { id: true, inventoryQty: true },
         });
-        if (reserved.count !== 1) {
+        if (!variant || variant.inventoryQty < item.quantity) {
           throw new Error(
             `Insufficient stock while reserving ${item.productName}.`
           );
         }
+        await tx.productVariant.update({
+          where: { id: variant.id },
+          data: { inventoryQty: { decrement: item.quantity } },
+        });
       }
 
       return tx.order.findUniqueOrThrow({
@@ -200,11 +202,17 @@ export async function applyOrderRefundSideEffects(
   db: Db,
   orderId: string
 ): Promise<boolean> {
-  const claimed = await db.order.updateMany({
-    where: { id: orderId, status: { not: "refunded" } },
+  // Avoid updateMany — Prisma wraps it in a txn that Neon HTTP rejects.
+  const existing = await db.order.findUnique({
+    where: { id: orderId },
+    select: { id: true, status: true },
+  });
+  if (!existing || existing.status === "refunded") return false;
+
+  await db.order.update({
+    where: { id: orderId },
     data: { status: "refunded" },
   });
-  if (claimed.count === 0) return false;
 
   const order = await db.order.findUnique({
     where: { id: orderId },
