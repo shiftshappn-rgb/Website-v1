@@ -84,8 +84,9 @@ export async function recordPaidOrder(db: Db, input: RecordPaidOrderInput) {
   try {
     // Neon HTTP rejects nested writes / $transaction. Create order, then lines,
     // then inventory updates as separate single-statement queries.
-    const deliveryCode = generateDeliveryCode();
-    const deliveryCodeIssuedAt = new Date();
+    const hasPhysicalItems = input.items.some((item) => item.kind === "product");
+    const deliveryCode = hasPhysicalItems ? generateDeliveryCode() : null;
+    const deliveryCodeIssuedAt = hasPhysicalItems ? new Date() : null;
 
     const order = await runWithDbTransaction(db, async (tx) => {
       const created = await tx.order.create({
@@ -246,8 +247,12 @@ export async function deliverOrderConfirmation(db: Db, orderId: string) {
 
   if (!order?.email) return false;
 
+  const isGiftCardsOnly =
+    order.items.length > 0 && order.items.every((item) => item.lineType === "gift_card");
   const isDrop =
-    order.deliveryLocation?.type === "hospital" || order.deliveryLocation?.type === "clinic";
+    !isGiftCardsOnly &&
+    (order.deliveryLocation?.type === "hospital" ||
+      order.deliveryLocation?.type === "clinic");
 
   try {
     const reviewTargets = await resolveReviewTargetsFromOrder(db, order.items);
@@ -258,12 +263,14 @@ export async function deliverOrderConfirmation(db: Db, orderId: string) {
       total: formatCurrency(Number(order.total)),
       tax: formatCurrency(Number(order.tax)),
       taxAmount: Number(order.tax),
-      deliveryCode: order.deliveryCode,
-      siteName: order.deliveryLocation?.name ?? null,
-      timeWindow: timeWindowLabel(order.deliveryTimeSlot),
-      handover: isDrop
-        ? "We bring the order to the site in your chosen window. Someone on the unit receives it. Show your delivery code to confirm handover."
-        : "Show your delivery code when you receive your order so we can mark it fulfilled.",
+      deliveryCode: isGiftCardsOnly ? null : order.deliveryCode,
+      siteName: isGiftCardsOnly ? null : order.deliveryLocation?.name ?? null,
+      timeWindow: isGiftCardsOnly ? null : timeWindowLabel(order.deliveryTimeSlot),
+      handover: isGiftCardsOnly
+        ? "Your e-gift card code(s) are on the way by email. Redeem them at checkout anytime."
+        : isDrop
+          ? "We bring the order to the site in your chosen window. Someone on the unit receives it. Show your delivery code to confirm handover."
+          : "Show your delivery code when you receive your order so we can mark it fulfilled.",
       reviewTargets,
       items: groupOrderLines(
         order.items.map((item) => ({
