@@ -378,7 +378,21 @@ h1, h2 {
 }
 
 .hero-model-shell--trio .hero-model {
-  max-width: min(36%, 18rem);
+  height: 100%;
+  max-width: min(44%, 22rem);
+}
+
+.hero-model-shell--trio .hero-model--front {
+  margin-right: -12%;
+}
+
+.hero-model-shell--trio .hero-model--mid {
+  margin-left: -10%;
+  margin-right: -10%;
+}
+
+.hero-model-shell--trio .hero-model--back {
+  margin-left: -12%;
 }
 
 .hero-model-floor {
@@ -488,7 +502,20 @@ h1, h2 {
   }
 
   .hero-model-shell--trio .hero-model {
-    max-width: min(42%, 14rem);
+    max-width: min(48%, 16rem);
+  }
+
+  .hero-model-shell--trio .hero-model--front {
+    margin-right: -14%;
+  }
+
+  .hero-model-shell--trio .hero-model--mid {
+    margin-left: -12%;
+    margin-right: -12%;
+  }
+
+  .hero-model-shell--trio .hero-model--back {
+    margin-left: -14%;
   }
 
   .hero-model-shell--right {
