@@ -17,7 +17,7 @@ export function parseDenominations(raw: string): number[] {
   const values = raw
     .split(/[,;\s]+/)
     .map((part) => parseFloat(part.trim()))
-    .filter((n) => Number.isFinite(n) && n >= 10);
+    .filter((n) => Number.isFinite(n) && n >= 1);
 
   const unique = [...new Set(values.map((n) => Math.round(n)))].sort(
     (a, b) => a - b

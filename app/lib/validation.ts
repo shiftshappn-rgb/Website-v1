@@ -8,7 +8,7 @@ export function hasFieldErrors(fieldErrors: FieldErrors): boolean {
 
 export const MAX_LINE_QTY = 20;
 export const MAX_CART_LINES = 50;
-export const MIN_GIFT_CARD_AMOUNT = 10;
+export const MIN_GIFT_CARD_AMOUNT = 1;
 export const MAX_GIFT_CARD_AMOUNT = 1000;
 export const MAX_GIFT_NOTE_LENGTH = 500;
 export const MAX_NAME_LENGTH = 100;

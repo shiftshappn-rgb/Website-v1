@@ -148,8 +148,8 @@ export async function action({ request }: Route.ActionArgs) {
   const note = String(formData.get("note") ?? "").trim() || null;
   const code = String(formData.get("code") ?? "").trim().toUpperCase() || generateGiftCardCode();
 
-  if (!Number.isFinite(amount) || amount < 10) {
-    return { error: "Gift cards must be at least $10." };
+  if (!Number.isFinite(amount) || amount < 1) {
+    return { error: "Gift cards must be at least $1." };
   }
 
   const existing = await db.giftCard.findUnique({ where: { code } });
