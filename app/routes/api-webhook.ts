@@ -5,11 +5,13 @@ import { tryDb } from "~/db.server";
 import { generateGiftCardCode } from "~/lib/commerce.server";
 import { sendGiftCardEmail } from "~/lib/email.server";
 import { resolveGiftCardFromLabel } from "~/lib/gift-card.server";
+import { awardOrderLoyaltyPoints } from "~/lib/loyalty.server";
 import {
   applyOrderRefundSideEffects,
   deliverOrderConfirmation,
   recordPaidOrder,
 } from "~/lib/paid-order.server";
+import { normalizeEmail } from "~/lib/validation";
 import { getStripe } from "~/lib/stripe.server";
 import { formatCurrency, generateOrderNumber } from "~/lib/utils";
 
@@ -257,22 +259,25 @@ async function handleCheckoutCompleted(
     }
   }
 
-  // Earn points on product and gift-card spend (signed-in / known customer only).
-  if (email) {
-    const points = Math.max(0, Math.floor(subtotal));
-    const customer = await db.customer.findUnique({ where: { email } });
-    if (customer && points > 0) {
-      await db.customer.update({
-        where: { id: customer.id },
-        data: { loyaltyPoints: { increment: points } },
-      });
-      await db.loyaltyLedger.create({
-        data: {
-          customerId: customer.id,
-          points,
-          reason: `Order ${order.orderNumber}`,
-          orderId: order.id,
-        },
+  // Earn points when the order email matches an account (idempotent vs checkout API).
+  const loyaltyEmail = normalizeEmail(email ?? "");
+  if (loyaltyEmail) {
+    const customer = await db.customer.findUnique({
+      where: { email: loyaltyEmail },
+      select: { id: true },
+    });
+    if (customer) {
+      if (!order.customerId) {
+        await db.order.update({
+          where: { id: order.id },
+          data: { customerId: customer.id },
+        });
+      }
+      await awardOrderLoyaltyPoints(db, {
+        customerId: customer.id,
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        subtotal,
       });
     }
   }

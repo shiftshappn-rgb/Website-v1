@@ -15,6 +15,10 @@ import { generateGiftCardCode } from "~/lib/commerce.server";
 import { sendGiftCardEmail } from "~/lib/email.server";
 import { resolveGiftCardFromLabel } from "~/lib/gift-card.server";
 import { checkoutSuccessPath } from "~/lib/order-access.server";
+import {
+  awardOrderLoyaltyPoints,
+  resolveLoyaltyCustomerId,
+} from "~/lib/loyalty.server";
 import { deliverOrderConfirmation, recordPaidOrder } from "~/lib/paid-order.server";
 import { getCustomer } from "~/lib/session.server";
 import {
@@ -27,6 +31,7 @@ import { isValidEmail, normalizeEmail, validateAddress } from "~/lib/validation"
 
 type Phase1 = {
   email?: string;
+  customerId?: string;
   giftCardCode?: string;
   promoCode?: string;
   hasGiftCards?: boolean;
@@ -243,10 +248,14 @@ export async function action({ request }: Route.ActionArgs) {
   }
 
   const sessionCustomer = await getCustomer(request);
-  const customerId = sessionCustomer?.id ?? null;
   const orderEmail = sessionCustomer?.email
     ? normalizeEmail(sessionCustomer.email)
     : email;
+  const customerId = await resolveLoyaltyCustomerId(db, {
+    sessionCustomerId: sessionCustomer?.id ?? null,
+    phase1CustomerId: phase1.customerId ?? null,
+    email: orderEmail,
+  });
   const paymentIntentId = String(formData.get("paymentIntentId") ?? "").trim();
   const idempotencyKey = String(formData.get("idempotencyKey") ?? "").trim() || null;
 
@@ -350,6 +359,27 @@ export async function action({ request }: Route.ActionArgs) {
     });
 
     if (!alreadyExisted) {
+      // Points are independent of redeem/email follow-up so a Neon/HTTP failure
+      // after order create still credits the matching account.
+      if (customerId) {
+        try {
+          if (!order.customerId) {
+            await db.order.update({
+              where: { id: order.id },
+              data: { customerId },
+            });
+          }
+          await awardOrderLoyaltyPoints(db, {
+            customerId,
+            orderId: order.id,
+            orderNumber: order.orderNumber,
+            subtotal: quote.subtotal,
+          });
+        } catch (error) {
+          console.error("[checkout] Loyalty award failed:", error);
+        }
+      }
+
       try {
         if (quote.giftCardCode && quote.giftCardAmount > 0) {
           const redeemed = await redeemGiftCardAtomic(
@@ -371,25 +401,6 @@ export async function action({ request }: Route.ActionArgs) {
             console.error("[checkout] Promo usage increment failed", {
               order: order.orderNumber,
               code: quote.promoCode,
-            });
-          }
-        }
-
-        // Earn points on product and gift-card spend (signed-in customers only).
-        if (customerId) {
-          const points = Math.max(0, Math.floor(quote.subtotal));
-          if (points > 0) {
-            await db.customer.update({
-              where: { id: customerId },
-              data: { loyaltyPoints: { increment: points } },
-            });
-            await db.loyaltyLedger.create({
-              data: {
-                customerId,
-                points,
-                reason: `Order ${order.orderNumber}`,
-                orderId: order.id,
-              },
             });
           }
         }
