@@ -45,6 +45,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     pack.items.map((item) => ({
       isPrimary: item.isPrimary,
       sortOrder: item.sortOrder,
+      lockedColorName: item.lockedColorName,
+      lockedColorHex: item.lockedColorHex,
       product: item.product,
       bundle: item.bundle
         ? {
@@ -123,7 +125,7 @@ export async function action({ request, params }: Route.ActionArgs) {
   } catch (error) {
     if (
       error instanceof Error &&
-      /items|primary|products|sets|accessory/i.test(error.message)
+      /items|primary|products|sets|accessory|colour|color|choose/i.test(error.message)
     ) {
       return { error: error.message };
     }

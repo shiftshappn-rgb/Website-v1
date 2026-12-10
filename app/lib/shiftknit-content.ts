@@ -27,8 +27,9 @@ export const MOMENTS = [
     time: "13:00",
     title: "The top shelf",
     body: "Reach the back of the supply room without fighting your scrubs.",
-    publicId: "shiftshappn/shiftknit/moment-top-shelf",
-    imageAlt: "Healthcare worker in ceil blue scrubs standing in a hospital supply room",
+    publicId: "/images/top-shelf.webp",
+    imageAlt:
+      "Close-up of a navy SHIFTKNIT scrub top with ShiftsHappn pocket label",
   },
   {
     time: "19:00",

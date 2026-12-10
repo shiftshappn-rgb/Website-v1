@@ -91,21 +91,31 @@ export function HeroBlock({
           {images.length > 0 ? (
             <div className="hero-models-slot pointer-events-none absolute inset-y-0 right-0 z-30 w-[min(72%,46rem)] overflow-hidden sm:w-[min(62%,52rem)]">
               <div className="hero-model-floor hero-model-floor--right" />
-              <div className="hero-model-shell hero-model-shell--right absolute inset-0">
-                {images.map((src, index) => (
-                  <img
-                    key={src}
-                    src={src}
-                    alt={index === 0 ? model.alt : ""}
-                    width={682}
-                    height={1024}
-                    fetchPriority={index === 0 ? "high" : "auto"}
-                    decoding="async"
-                    className={`hero-model ${
-                      index === 0 ? "hero-model--front" : "hero-model--back"
-                    }`}
-                  />
-                ))}
+              <div
+                className={`hero-model-shell hero-model-shell--right absolute inset-0${
+                  images.length >= 3 ? " hero-model-shell--trio" : ""
+                }`}
+              >
+                {images.map((src, index) => {
+                  const layer =
+                    index === 0
+                      ? "hero-model--front"
+                      : index === images.length - 1
+                        ? "hero-model--back"
+                        : "hero-model--mid";
+                  return (
+                    <img
+                      key={src}
+                      src={src}
+                      alt={index === 0 ? model.alt : ""}
+                      width={682}
+                      height={1024}
+                      fetchPriority={index === 0 ? "high" : "auto"}
+                      decoding="async"
+                      className={`hero-model ${layer}`}
+                    />
+                  );
+                })}
               </div>
             </div>
           ) : null}

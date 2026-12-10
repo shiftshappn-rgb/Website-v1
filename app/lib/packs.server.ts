@@ -47,6 +47,8 @@ type PackProductPiece = {
 export type PackItemRow = {
   isPrimary: boolean;
   sortOrder: number;
+  lockedColorName?: string | null;
+  lockedColorHex?: string | null;
   product: {
     id: string;
     name: string;
@@ -77,6 +79,8 @@ export type StorefrontPackProductUnit = {
   name: string;
   basePrice: number;
   isPrimary: boolean;
+  lockedColorName: string | null;
+  lockedColorHex: string | null;
   variants: Array<{ colorName: string; colorHex: string; images: unknown }>;
 };
 
@@ -116,12 +120,18 @@ export function resolveStorefrontPackUnits(items: PackItemRow[]): StorefrontPack
 
   for (const item of ordered) {
     if (item.product && item.product.status === "active") {
+      const lockedName = item.lockedColorName?.trim() || null;
+      const hasLocked =
+        lockedName &&
+        item.product.variants.some((variant) => variant.colorName === lockedName);
       units.push({
         kind: "product",
         id: item.product.id,
         name: item.product.name,
         basePrice: Number(item.product.basePrice),
         isPrimary: item.isPrimary,
+        lockedColorName: hasLocked ? lockedName : null,
+        lockedColorHex: hasLocked ? item.lockedColorHex?.trim() || null : null,
         variants: item.product.variants,
         sortOrder: item.sortOrder,
       });

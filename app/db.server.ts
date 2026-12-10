@@ -4,7 +4,7 @@ import { Prisma, PrismaClient } from "@prisma/client";
 import ws from "ws";
 
 /** Bump when Prisma schema gains fields that must invalidate a cached client. */
-const PRISMA_CLIENT_SCHEMA_VERSION = 6;
+const PRISMA_CLIENT_SCHEMA_VERSION = 7;
 
 declare global {
   // eslint-disable-next-line no-var
