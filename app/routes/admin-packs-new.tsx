@@ -56,7 +56,7 @@ export async function action({ request }: Route.ActionArgs) {
   } catch (error) {
     if (
       error instanceof Error &&
-      /items|primary|products|sets|accessory/i.test(error.message)
+      /items|primary|products|sets|accessory|colour|color|choose/i.test(error.message)
     ) {
       return { error: error.message };
     }

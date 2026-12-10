@@ -35,6 +35,8 @@ type BundleUnit =
       name: string;
       basePrice: number;
       isPrimary: boolean;
+      lockedColorName: string | null;
+      lockedColorHex: string | null;
       variants: PieceVariant[];
     }
   | {
@@ -121,9 +123,16 @@ function sizesFor(piece: { variants: PieceVariant[] }, color: string | null) {
   return sortSizes([...bySize.values()]);
 }
 
-function startingProductPick(product: { variants: PieceVariant[] }): ProductPick {
+function startingProductPick(
+  product: { variants: PieceVariant[]; lockedColorName?: string | null }
+): ProductPick {
   const colors = colorsOf(product);
-  const color = colors.length === 1 ? colors[0].name : null;
+  const locked =
+    product.lockedColorName &&
+    colors.some((color) => color.name === product.lockedColorName)
+      ? product.lockedColorName
+      : null;
+  const color = locked ?? (colors.length === 1 ? colors[0].name : null);
   const sizes = sizesFor(product, color);
   const size = color && sizes.length === 1 ? sizes[0].size : null;
   return { color, size };
@@ -175,6 +184,8 @@ export async function loader({ params }: Route.LoaderArgs) {
     pack.items.map((item) => ({
       isPrimary: item.isPrimary,
       sortOrder: item.sortOrder,
+      lockedColorName: item.lockedColorName,
+      lockedColorHex: item.lockedColorHex,
       product: item.product
         ? {
             id: item.product.id,
@@ -216,8 +227,11 @@ export async function loader({ params }: Route.LoaderArgs) {
       const duplicateCount = resolved.filter(
         (row) => row.kind === "product" && row.id === unit.id
       ).length;
+      const lockedLabel = unit.lockedColorName ? ` · ${unit.lockedColorName}` : "";
       const name =
-        duplicateCount > 1 ? `${unit.name} (${occurrence})` : unit.name;
+        duplicateCount > 1
+          ? `${unit.name} (${occurrence})${lockedLabel}`
+          : `${unit.name}${lockedLabel}`;
       return {
         kind: "product" as const,
         key: `product:${unit.id}:${index}`,
@@ -225,6 +239,8 @@ export async function loader({ params }: Route.LoaderArgs) {
         name,
         basePrice: unit.basePrice,
         isPrimary: unit.isPrimary,
+        lockedColorName: unit.lockedColorName,
+        lockedColorHex: unit.lockedColorHex,
         variants: mapVariants(unit.basePrice, unit.variants as PieceVariant[]),
       };
     }
@@ -665,8 +681,13 @@ export default function BundleDetail({ loaderData }: Route.ComponentProps) {
                 if (unit.kind === "product") {
                   const pick = productPicks[unit.key] ?? { color: null, size: null };
                   const colors = colorsOf(unit);
-                  const sizes = sizesFor(unit, pick.color);
+                  const colorLocked = Boolean(unit.lockedColorName);
+                  const activeColor = unit.lockedColorName ?? pick.color;
+                  const sizes = sizesFor(unit, activeColor);
                   const showSizeChart = !unit.name.toLowerCase().includes("bag");
+                  const lockedSwatch =
+                    unit.lockedColorHex ??
+                    colors.find((item) => item.name === unit.lockedColorName)?.hex;
                   return (
                     <div
                       key={unit.key}
@@ -680,7 +701,16 @@ export default function BundleDetail({ loaderData }: Route.ComponentProps) {
                           </span>
                         )}
                       </h2>
-                      {colors.length > 0 && (
+                      {colorLocked && unit.lockedColorName ? (
+                        <p className="mt-4 flex min-h-11 items-center gap-2 text-sm text-charcoal/70">
+                          <span
+                            className="size-4 rounded-full border border-charcoal/15"
+                            style={{ backgroundColor: lockedSwatch ?? "#C4C4C4" }}
+                            aria-hidden
+                          />
+                          Colour: <span className="font-medium text-charcoal">{unit.lockedColorName}</span>
+                        </p>
+                      ) : colors.length > 0 ? (
                         <OptionRow
                           label="Colour"
                           selected={pick.color}
@@ -703,8 +733,8 @@ export default function BundleDetail({ loaderData }: Route.ComponentProps) {
                             });
                           }}
                         />
-                      )}
-                      {pick.color && sizes.length > 0 && (
+                      ) : null}
+                      {activeColor && sizes.length > 0 && (
                         <OptionRow
                           label="Size"
                           selected={pick.size}
@@ -714,7 +744,10 @@ export default function BundleDetail({ loaderData }: Route.ComponentProps) {
                             disabled: variant.inventoryQty <= 0,
                           }))}
                           onSelect={(size) =>
-                            updateProductPick(unit.key, { color: pick.color, size })
+                            updateProductPick(unit.key, {
+                              color: activeColor,
+                              size,
+                            })
                           }
                           onChart={showSizeChart ? () => setChartOpen(true) : undefined}
                         />

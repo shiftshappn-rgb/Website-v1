@@ -362,13 +362,23 @@ h1, h2 {
 }
 
 .hero-model--front {
-  z-index: 2;
+  z-index: 3;
   margin-right: -6%;
+}
+
+.hero-model--mid {
+  z-index: 2;
+  margin-left: -4%;
+  margin-right: -4%;
 }
 
 .hero-model--back {
   z-index: 1;
   margin-left: -6%;
+}
+
+.hero-model-shell--trio .hero-model {
+  max-width: min(36%, 18rem);
 }
 
 .hero-model-floor {
@@ -477,6 +487,10 @@ h1, h2 {
     max-width: min(70%, 17rem);
   }
 
+  .hero-model-shell--trio .hero-model {
+    max-width: min(42%, 14rem);
+  }
+
   .hero-model-shell--right {
     justify-content: center;
     padding-right: 0;
@@ -495,6 +509,11 @@ h1, h2 {
 
   .hero-model--front {
     margin-right: -8%;
+  }
+
+  .hero-model--mid {
+    margin-left: -6%;
+    margin-right: -6%;
   }
 
   .hero-model--back {

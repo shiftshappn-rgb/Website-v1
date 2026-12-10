@@ -2,6 +2,7 @@ export const HERO_IMAGES = {
   women: [
     "/images/hero-women-1.png",
     "/images/hero-women-2.png",
+    "/images/hero-women-3.webp",
   ],
   men: [
     "/images/hero-men-1.png",

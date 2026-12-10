@@ -13,11 +13,17 @@ type PackWriteData = {
   status: PackStatus;
 };
 
+export type PackCatalogColor = {
+  name: string;
+  hex: string;
+};
+
 export type PackCatalogProduct = {
   id: string;
   name: string;
   basePrice: number;
   status: string;
+  colors: PackCatalogColor[];
 };
 
 export type PackCatalogSet = {
@@ -30,7 +36,13 @@ export type PackCatalogSet = {
 };
 
 export type PackItemEntry =
-  | { kind: "product"; productId: string; isPrimary: boolean }
+  | {
+      kind: "product";
+      productId: string;
+      isPrimary: boolean;
+      lockedColorName?: string | null;
+      lockedColorHex?: string | null;
+    }
   | { kind: "set"; bundleId: string; isPrimary: boolean };
 
 export type ResolvedPackProduct = {
@@ -48,11 +60,30 @@ const productSelect = {
   name: true,
   basePrice: true,
   status: true,
+  variants: {
+    select: { colorName: true, colorHex: true },
+    orderBy: { colorName: "asc" as const },
+  },
 } as const;
+
+function distinctColors(
+  variants: Array<{ colorName: string; colorHex: string }>
+): PackCatalogColor[] {
+  const seen = new Set<string>();
+  const colors: PackCatalogColor[] = [];
+  for (const variant of variants) {
+    if (seen.has(variant.colorName)) continue;
+    seen.add(variant.colorName);
+    colors.push({ name: variant.colorName, hex: variant.colorHex });
+  }
+  return colors;
+}
 
 type PackItemWithRelations = {
   isPrimary: boolean;
   sortOrder: number;
+  lockedColorName?: string | null;
+  lockedColorHex?: string | null;
   product: {
     id: string;
     name: string;
@@ -140,6 +171,8 @@ export function resolvePackItemEntries(items: PackItemWithRelations[]): PackItem
         kind: "product",
         productId: item.product.id,
         isPrimary: item.isPrimary,
+        lockedColorName: item.lockedColorName ?? null,
+        lockedColorHex: item.lockedColorHex ?? null,
       });
     }
   }
@@ -190,6 +223,7 @@ export async function listCatalogProductsForPacks(opts?: {
     name: product.name,
     basePrice: Number(product.basePrice),
     status: product.status,
+    colors: distinctColors(product.variants),
   }));
 }
 
@@ -232,7 +266,7 @@ export async function listCatalogSetsForPacks(opts?: {
 }
 
 async function normalizePackItemList(entries: PackItemEntry[]): Promise<PackItemEntry[]> {
-  // Same set or product may appear more than once (e.g. two colours on the storefront).
+  // Same set or product may appear more than once (e.g. two locked colours).
   const list: PackItemEntry[] = [];
   for (const entry of entries) {
     if (entry.kind === "set") {
@@ -241,7 +275,11 @@ async function normalizePackItemList(entries: PackItemEntry[]): Promise<PackItem
       continue;
     }
     if (!entry.productId) continue;
-    list.push(entry);
+    list.push({
+      ...entry,
+      lockedColorName: entry.lockedColorName?.trim() || null,
+      lockedColorHex: entry.lockedColorHex?.trim() || null,
+    });
   }
   if (list.length < 2) {
     throw new Error("A bundle needs at least two items (for example a scrub set plus an accessory).");
@@ -251,13 +289,10 @@ async function normalizePackItemList(entries: PackItemEntry[]): Promise<PackItem
     throw new Error("Mark exactly one item as primary.");
   }
 
-  const productIds = [
-    ...new Set(
-      list
-        .filter((entry): entry is Extract<PackItemEntry, { kind: "product" }> => entry.kind === "product")
-        .map((entry) => entry.productId)
-    ),
-  ];
+  const productEntries = list.filter(
+    (entry): entry is Extract<PackItemEntry, { kind: "product" }> => entry.kind === "product"
+  );
+  const productIds = [...new Set(productEntries.map((entry) => entry.productId))];
   const bundleIds = [
     ...new Set(
       list
@@ -269,10 +304,38 @@ async function normalizePackItemList(entries: PackItemEntry[]): Promise<PackItem
   if (productIds.length > 0) {
     const found = await db.product.findMany({
       where: { id: { in: productIds } },
-      select: { id: true },
+      select: {
+        id: true,
+        name: true,
+        variants: { select: { colorName: true, colorHex: true } },
+      },
     });
     if (found.length !== productIds.length) {
       throw new Error("One or more products could not be found.");
+    }
+    const byId = new Map(found.map((product) => [product.id, product]));
+    for (const entry of productEntries) {
+      const product = byId.get(entry.productId);
+      if (!product) continue;
+      const colors = distinctColors(product.variants);
+      if (colors.length === 0) {
+        entry.lockedColorName = null;
+        entry.lockedColorHex = null;
+        continue;
+      }
+      if (colors.length === 1) {
+        entry.lockedColorName = colors[0].name;
+        entry.lockedColorHex = colors[0].hex;
+        continue;
+      }
+      if (!entry.lockedColorName) {
+        throw new Error(`Choose a colour for ${product.name}.`);
+      }
+      const match = colors.find((color) => color.name === entry.lockedColorName);
+      if (!match) {
+        throw new Error(`Colour “${entry.lockedColorName}” is not available on ${product.name}.`);
+      }
+      entry.lockedColorHex = match.hex;
     }
   }
   if (bundleIds.length > 0) {
@@ -296,6 +359,8 @@ async function replacePackItems(tx: DbWriter, packId: string, list: PackItemEntr
         packId,
         productId: entry.kind === "product" ? entry.productId : null,
         bundleId: entry.kind === "set" ? entry.bundleId : null,
+        lockedColorName: entry.kind === "product" ? entry.lockedColorName ?? null : null,
+        lockedColorHex: entry.kind === "product" ? entry.lockedColorHex ?? null : null,
         isPrimary: entry.isPrimary,
         sortOrder: index,
       },
@@ -363,6 +428,8 @@ export function parsePackItemEntries(formData: FormData): PackItemEntry[] {
   const kinds = formData.getAll("itemKinds").map(String);
   const ids = formData.getAll("itemIds").map(String);
   const keys = formData.getAll("itemKeys").map(String);
+  const lockedColors = formData.getAll("itemLockedColors").map(String);
+  const lockedHexes = formData.getAll("itemLockedColorHexes").map(String);
   const primaryKey = String(formData.get("primaryItemKey") ?? "").trim();
 
   const entries: PackItemEntry[] = [];
@@ -378,11 +445,15 @@ export function parsePackItemEntries(formData: FormData): PackItemEntry[] {
         isPrimary: primaryKey === (lineKey || `set:${id}`),
       });
     } else if (kind === "product") {
+      const lockedColorName = lockedColors[index]?.trim() || null;
+      const lockedColorHex = lockedHexes[index]?.trim() || null;
       entries.push({
         kind: "product",
         productId: id,
         // Prefer explicit line key so duplicate products can each be primary-marked.
         isPrimary: primaryKey === (lineKey || `product:${id}`),
+        lockedColorName,
+        lockedColorHex,
       });
     }
   }

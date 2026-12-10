@@ -5,11 +5,17 @@ import { Input, Select, Textarea } from "~/components/ui/Input";
 import { allocatePrices } from "~/lib/sets";
 import { cn, formatCurrency } from "~/lib/utils";
 
+export type PackFormCatalogColor = {
+  name: string;
+  hex: string;
+};
+
 export type PackFormCatalogProduct = {
   id: string;
   name: string;
   basePrice: number;
   status: string;
+  colors?: PackFormCatalogColor[];
 };
 
 export type PackFormCatalogSet = {
@@ -34,12 +40,21 @@ export type PackFormValues = {
   discountValue?: number;
   status?: string;
   items?: Array<
-    | { kind: "product"; productId: string; isPrimary: boolean; lineId?: string }
+    | {
+        kind: "product";
+        productId: string;
+        isPrimary: boolean;
+        lineId?: string;
+        lockedColorName?: string | null;
+        lockedColorHex?: string | null;
+      }
     | { kind: "set"; bundleId: string; isPrimary: boolean; lineId?: string }
   >;
   /** @deprecated Prefer items */
   products?: Array<{ productId: string; isPrimary: boolean }>;
 };
+
+type LockedColor = { name: string; hex: string };
 
 type LineKey = string;
 
@@ -141,6 +156,23 @@ export function PackForm({
 
   const [selectedKeys, setSelectedKeys] = useState<LineKey[]>(initialKeys);
   const [primaryKey, setPrimaryKey] = useState(initialPrimary);
+  const [lockedByKey, setLockedByKey] = useState<Record<string, LockedColor>>(() => {
+    const map: Record<string, LockedColor> = {};
+    (pack?.items ?? []).forEach((item, index) => {
+      if (item.kind !== "product" || !item.lockedColorName) return;
+      const key = itemKey({
+        kind: "product",
+        productId: item.productId,
+        isPrimary: item.isPrimary,
+        lineId: item.lineId ?? `existing-${index}`,
+      });
+      map[key] = {
+        name: item.lockedColorName,
+        hex: item.lockedColorHex ?? "#C4C4C4",
+      };
+    });
+    return map;
+  });
   const [productQuery, setProductQuery] = useState("");
   const [setQuery, setSetQuery] = useState("");
   const [justAdded, setJustAdded] = useState<string | null>(null);
@@ -173,6 +205,8 @@ export function PackForm({
             detail: "Missing from catalog — remove it, or restore the set before saving.",
             basePrice: 0,
             missing: true,
+            colors: [] as PackFormCatalogColor[],
+            locked: null as LockedColor | null,
           };
         }
         return {
@@ -183,6 +217,8 @@ export function PackForm({
           detail: `${set.topName} + ${set.pantsName}`,
           basePrice: set.basePrice,
           missing: false,
+          colors: [] as PackFormCatalogColor[],
+          locked: null as LockedColor | null,
         };
       }
       const product = productById.get(parsed.productId);
@@ -195,21 +231,34 @@ export function PackForm({
           detail: "Missing from catalog — remove it before saving.",
           basePrice: 0,
           missing: true,
+          colors: [] as PackFormCatalogColor[],
+          locked: null as LockedColor | null,
         };
       }
+      const colors = product.colors ?? [];
+      const locked = lockedByKey[key] ?? null;
       return {
         key,
         kind: "product" as const,
         id: product.id,
         name: product.name,
-        detail: null as string | null,
+        detail: locked ? locked.name : colors.length > 1 ? "Choose a colour" : null,
         basePrice: product.basePrice,
         missing: false,
+        colors,
+        locked,
       };
     })
     .filter((row): row is NonNullable<typeof row> => Boolean(row));
 
   const hasMissingItems = selected.some((row) => row.missing);
+  const needsColour = selected.some(
+    (row) =>
+      row.kind === "product" &&
+      !row.missing &&
+      row.colors.length > 1 &&
+      !row.locked
+  );
 
   const selectedSetCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -261,7 +310,11 @@ export function PackForm({
     safeDiscount
   ).total;
 
-  function addKey(key: LineKey, label?: string, options?: { again?: boolean }) {
+  function addKey(
+    key: LineKey,
+    label?: string,
+    options?: { again?: boolean; defaultColor?: LockedColor | null }
+  ) {
     if (!key) return;
     let added = false;
     setSelectedKeys((current) => {
@@ -270,9 +323,12 @@ export function PackForm({
       return [...current, key];
     });
     setPrimaryKey((currentPrimary) => currentPrimary || key);
+    if (options?.defaultColor) {
+      setLockedByKey((current) => ({ ...current, [key]: options.defaultColor! }));
+    }
     if (label) {
       const toastLabel = options?.again
-        ? `${label} — shoppers pick colour for each line`
+        ? `${label} — pick a colour for this line in Bundle contents`
         : label;
       // Defer so we only toast when the key was actually new.
       queueMicrotask(() => {
@@ -289,6 +345,16 @@ export function PackForm({
       if (primaryKey === key) setPrimaryKey(next[0] ?? "");
       return next;
     });
+    setLockedByKey((current) => {
+      if (!(key in current)) return current;
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+  }
+
+  function setLineColor(key: LineKey, color: LockedColor) {
+    setLockedByKey((current) => ({ ...current, [key]: color }));
   }
 
   function moveKey(key: LineKey, direction: "up" | "down") {
@@ -313,15 +379,25 @@ export function PackForm({
           <input type="hidden" name="itemKeys" value={row.key} />
           <input type="hidden" name="itemKinds" value={row.kind} />
           <input type="hidden" name="itemIds" value={row.id} />
+          <input
+            type="hidden"
+            name="itemLockedColors"
+            value={row.kind === "product" ? (row.locked?.name ?? "") : ""}
+          />
+          <input
+            type="hidden"
+            name="itemLockedColorHexes"
+            value={row.kind === "product" ? (row.locked?.hex ?? "") : ""}
+          />
         </span>
       ))}
 
       <section className="space-y-4 rounded-xl border border-charcoal/10 bg-white p-5">
         <h2 className="font-serif text-lg text-navy">Details</h2>
         <p className="text-sm text-charcoal/60">
-          Bundles are promo offers. Add scrub sets and/or products below. On the storefront, shoppers
-          pick colour and size for each line separately — add the same set or underscrub twice when
-          you want two colours in one bundle.
+          Bundles are promo offers. Add scrub sets and/or products below. For products with colours
+          (like underscrubs), choose the colour in Bundle contents — add the same product twice with
+          two colours when you want both in one bundle. Shoppers still pick size on the storefront.
         </p>
         <div className="grid gap-4 sm:grid-cols-2">
           <Input label="Name" name="name" required defaultValue={pack?.name} />
@@ -424,10 +500,9 @@ export function PackForm({
         <div>
           <h2 className="font-serif text-lg text-navy">Add other products</h2>
           <p className="mt-1 text-sm text-charcoal/60">
-            Accessories and underscrubs (scrub tops and pants belong in sets above). Use{" "}
-            <span className="font-medium text-charcoal/80">Add another</span> on the same product for
-            two colours — for example Iris Underscrub spring green and blush. A bundle needs at least
-            two units total.
+            Accessories, underscrubs, and jumpsuits (scrub tops and pants belong in sets above). Use{" "}
+            <span className="font-medium text-charcoal/80">Add another</span> then pick a different
+            colour on each line in Bundle contents. A bundle needs at least two units total.
           </p>
         </div>
 
@@ -464,11 +539,13 @@ export function PackForm({
                     variant="outline"
                     size="sm"
                     className="shrink-0"
-                    onClick={() =>
+                    onClick={() => {
+                      const colors = product.colors ?? [];
                       addKey(`product:${product.id}:${newLineId()}`, product.name, {
                         again: already > 0,
-                      })
-                    }
+                        defaultColor: colors.length === 1 ? colors[0] : null,
+                      });
+                    }}
                   >
                     {already > 0 ? "Add another" : "Add product"}
                   </Button>
@@ -490,8 +567,8 @@ export function PackForm({
             ) : null}
           </h2>
           <p className="mt-1 text-sm text-charcoal/60">
-            Each row is one configure unit on the storefront. Duplicate names are intentional (two
-            colours). Mark one item as primary — it leads the card collage and gallery.
+            Each row is one unit on the storefront. For multi-colour products, pick the colour here —
+            shoppers only choose size. Mark one item as primary for the card collage.
           </p>
         </div>
 
@@ -539,6 +616,34 @@ export function PackForm({
                         ? row.detail
                         : `${row.detail ? `${row.detail} · ` : ""}${formatCurrency(row.basePrice)}`}
                     </p>
+                    {row.kind === "product" && !row.missing && row.colors.length > 1 ? (
+                      <div className="mt-2 flex flex-wrap items-center gap-2" role="group" aria-label={`Colour for ${row.name}`}>
+                        {row.colors.map((color) => {
+                          const selectedColor = row.locked?.name === color.name;
+                          return (
+                            <button
+                              key={color.name}
+                              type="button"
+                              onClick={() => setLineColor(row.key, color)}
+                              className={cn(
+                                "inline-flex min-h-11 items-center gap-2 rounded-full border px-3 text-xs font-medium transition-colors",
+                                selectedColor
+                                  ? "border-navy bg-navy text-white"
+                                  : "border-charcoal/20 text-charcoal hover:border-navy/40"
+                              )}
+                              aria-pressed={selectedColor}
+                            >
+                              <span
+                                className="size-3.5 rounded-full border border-black/10"
+                                style={{ backgroundColor: color.hex }}
+                                aria-hidden
+                              />
+                              {color.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : null}
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {!isPrimary && !row.missing && (
@@ -637,7 +742,7 @@ export function PackForm({
       <div className="flex flex-wrap gap-3">
         <Button
           type="submit"
-          disabled={selectedKeys.length < 2 || !primaryKey || hasMissingItems}
+          disabled={selectedKeys.length < 2 || !primaryKey || hasMissingItems || needsColour}
         >
           {submitLabel}
         </Button>
@@ -651,6 +756,11 @@ export function PackForm({
       {hasMissingItems && (
         <p className="text-sm text-red-700">
           Remove unavailable items from Bundle contents before saving.
+        </p>
+      )}
+      {needsColour && (
+        <p className="text-sm text-red-700">
+          Choose a colour for each multi-colour product in Bundle contents.
         </p>
       )}
       {selectedKeys.length < 2 && (
