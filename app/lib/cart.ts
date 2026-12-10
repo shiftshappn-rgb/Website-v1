@@ -338,7 +338,11 @@ export const useCart = create<CartState>()(
 
       isGiftCardsOnly: () => {
         const items = get().items;
-        return items.length > 0 && items.every((item) => item.kind === "gift_card");
+        if (items.length === 0) return false;
+        return items.every(
+          (item) =>
+            item.kind === "gift_card" || item.productId === "gift-card"
+        );
       },
     }),
     {

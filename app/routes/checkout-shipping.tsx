@@ -1,17 +1,13 @@
-import { data, useNavigate, useLoaderData } from "react-router";
+import { useNavigate, useLoaderData, Link } from "react-router";
 import { useState } from "react";
 import type { Route } from "./+types/checkout-shipping";
 import { useCheckout } from "~/lib/checkout-context";
 import { cn, formatCurrency } from "~/lib/utils";
 import { Button } from "~/components/ui/shadcn-button";
 import { Input as ShadInput } from "~/components/ui/shadcn-input";
-import { Link } from "react-router";
 import { tryDb } from "~/db.server";
 import { getCustomer } from "~/lib/session.server";
 import type { LocationType } from "@prisma/client";
-import { buildCheckoutQuote } from "~/lib/checkout-pricing.server";
-import { assertSameOrigin } from "~/lib/checkout-security.server";
-import { validatePhase2Fields } from "~/lib/checkout-validation";
 import { CA_PROVINCES } from "~/lib/validation";
 
 type DeliveryLocationData = {
@@ -86,87 +82,6 @@ export async function loader({ request }: Route.LoaderArgs) {
       })) ?? [],
     customerName: customer?.name ?? "",
   };
-}
-
-export async function action({ request }: Route.ActionArgs) {
-  const origin = assertSameOrigin(request);
-  if (!origin.ok) return data({ error: origin.error }, { status: 403 });
-
-  const db = tryDb();
-  if (!db) return data({ error: "Store unavailable" }, { status: 503 });
-
-  const formData = await request.formData();
-  const isGiftCardsOnly = String(formData.get("isGiftCardsOnly") ?? "") === "1";
-  const deliveryLocationId = String(formData.get("deliveryLocationId") ?? "");
-  const deliveryLocationType = String(formData.get("deliveryLocationType") ?? "");
-  const deliveryLocationName = String(formData.get("deliveryLocationName") ?? "");
-  const deliveryTimeSlotId = String(formData.get("deliveryTimeSlotId") ?? "");
-  const deliveryTimeSlotLabel = String(formData.get("deliveryTimeSlotLabel") ?? "");
-  const shippingMethod = String(formData.get("shippingMethod") ?? "standard");
-  const cartItems = JSON.parse(String(formData.get("cartItems") ?? "[]"));
-  const promoCode = String(formData.get("promoCode") ?? "") || undefined;
-  const giftCardCode = String(formData.get("giftCardCode") ?? "") || undefined;
-  const email = String(formData.get("email") ?? "");
-
-  let billingAddress: Record<string, string> = {};
-  try {
-    billingAddress = JSON.parse(String(formData.get("billingAddress") ?? "{}"));
-  } catch {
-    billingAddress = {};
-  }
-
-  const phase2Check = validatePhase2Fields({
-    isGiftCardsOnly,
-    deliveryLocationId,
-    deliveryLocationType,
-    deliveryTimeSlotId,
-    shippingMethod,
-    billingAddress,
-  });
-  if (Object.keys(phase2Check.fieldErrors).length > 0) {
-    return data(
-      {
-        error: Object.values(phase2Check.fieldErrors)[0],
-        fieldErrors: phase2Check.fieldErrors,
-      },
-      { status: 400 }
-    );
-  }
-
-  const quoted = await buildCheckoutQuote(db, {
-    cartItems,
-    promoCode,
-    giftCardCode,
-    email,
-    phase2: {
-      deliveryLocationId,
-      deliveryLocationType,
-      deliveryTimeSlotId,
-      shippingMethod,
-      isGiftCardsOnly,
-    },
-  });
-  if (!quoted.ok) {
-    return data(
-      { error: quoted.error, fieldErrors: quoted.fieldErrors },
-      { status: 400 }
-    );
-  }
-
-  return data({
-    success: true,
-    redirectTo: "/checkout/payment",
-    phase2Data: {
-      deliveryLocationId: quoted.quote.deliveryLocationId ?? deliveryLocationId,
-      deliveryTimeSlotId: quoted.quote.deliveryTimeSlotId ?? deliveryTimeSlotId,
-      shippingMethod: quoted.quote.shippingMethod,
-      shippingCost: quoted.quote.shippingCost,
-      billingAddress: phase2Check.address ?? billingAddress,
-      deliveryLocationName: deliveryLocationName || undefined,
-      deliveryLocationType: deliveryLocationType || undefined,
-      deliveryTimeSlotLabel: deliveryTimeSlotLabel || undefined,
-    },
-  });
 }
 
 function LocationCard({
@@ -355,14 +270,28 @@ export default function CheckoutPhase2() {
       formData.append("giftCardCode", phase1?.giftCardCode ?? "");
       formData.append("email", phase1?.email ?? "");
 
-      const response = await fetch("/checkout/shipping", {
+      const response = await fetch("/api/checkout/phase2", {
         method: "POST",
         body: formData,
+        headers: { Accept: "application/json" },
       });
-      const result = await response.json();
-      if (!response.ok || !result.success) {
-        setFieldErrors(result.fieldErrors ?? {});
-        setError(result.error || "Unable to save shipping details.");
+      let result: {
+        success?: boolean;
+        phase2Data?: Parameters<typeof updatePhase2>[0] & {
+          billingAddress?: typeof billingAddress;
+        };
+        redirectTo?: string;
+        error?: string;
+        fieldErrors?: Record<string, string>;
+      } | null = null;
+      try {
+        result = await response.json();
+      } catch {
+        result = null;
+      }
+      if (!result || !response.ok || !result.success || !result.phase2Data) {
+        setFieldErrors(result?.fieldErrors ?? {});
+        setError(result?.error || "Unable to save shipping details.");
         setIsSubmitting(false);
         return;
       }

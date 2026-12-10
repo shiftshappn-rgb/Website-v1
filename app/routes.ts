@@ -63,6 +63,8 @@ export default [
   ]),
   route("checkout/success", "routes/checkout-success.tsx"),
   route("api/checkout", "routes/api-checkout.ts"),
+  route("api/checkout/phase1", "routes/api-checkout-phase1.ts"),
+  route("api/checkout/phase2", "routes/api-checkout-phase2.ts"),
   route("api/checkout/payment", "routes/api-checkout-payment.ts"),
   route("api/newsletter", "routes/api-newsletter.ts"),
   route("api/search", "routes/api-search.ts"),
