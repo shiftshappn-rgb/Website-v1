@@ -246,15 +246,19 @@ async function handleCheckoutCompleted(
   if (giftCardCode && giftCardAmount > 0) {
     const card = await db.giftCard.findUnique({ where: { code: giftCardCode } });
     if (card) {
+      const nextBalance = Math.max(0, Number(card.balance) - giftCardAmount);
       await db.giftCard.update({
         where: { id: card.id },
-        data: { balance: Math.max(0, Number(card.balance) - giftCardAmount) },
+        data: {
+          balance: nextBalance,
+          ...(nextBalance <= 0 ? { status: "disabled" as const } : {}),
+        },
       });
     }
   }
 
-  const hasProducts = lineItems.some((item) => item.kind === "product");
-  if (email && hasProducts) {
+  // Earn points on product and gift-card spend (signed-in / known customer only).
+  if (email) {
     const points = Math.max(0, Math.floor(subtotal));
     const customer = await db.customer.findUnique({ where: { email } });
     if (customer && points > 0) {

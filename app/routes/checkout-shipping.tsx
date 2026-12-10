@@ -169,15 +169,23 @@ export default function CheckoutPhase2() {
     ? uniqueSlotsByLabel(selectedLocation.timeSlots)
     : [];
 
-  const shippingCost = isHospitalOrClinic
-    ? 0
-    : shippingMethod === "express"
-    ? 15
-    : (phase1?.subtotal ?? 0) >= 100
-    ? 0
-    : 9.95;
+  const checkoutCartItems = cartItems ?? [];
+  const isGiftCardsOnly =
+    Boolean(phase1?.hasGiftCards && !phase1?.hasProducts) ||
+    (checkoutCartItems.length > 0 &&
+      checkoutCartItems.every(
+        (item) => item.kind === "gift_card" || item.productId === "gift-card"
+      ));
 
-  const isGiftCardsOnly = phase1?.hasGiftCards && !phase1?.hasProducts;
+  const shippingCost = isGiftCardsOnly
+    ? 0
+    : isHospitalOrClinic
+      ? 0
+      : shippingMethod === "express"
+        ? 15
+        : (phase1?.subtotal ?? 0) >= 100
+          ? 0
+          : 9.95;
 
   const canContinue = isGiftCardsOnly
     ? true
@@ -265,7 +273,7 @@ export default function CheckoutPhase2() {
         isHospitalOrClinic ? "hospital_free" : shippingMethod
       );
       formData.append("billingAddress", JSON.stringify(billingAddress));
-      formData.append("cartItems", JSON.stringify(cartItems));
+      formData.append("cartItems", JSON.stringify(checkoutCartItems));
       formData.append("promoCode", phase1?.promoCode ?? "");
       formData.append("giftCardCode", phase1?.giftCardCode ?? "");
       formData.append("email", phase1?.email ?? "");
@@ -342,7 +350,7 @@ export default function CheckoutPhase2() {
           <span className="font-semibold text-[#1b2a4a]">Delivery</span>
         </div>
 
-        {phase1.hasProducts && (
+        {!isGiftCardsOnly && phase1.hasProducts && (
           <>
             {hospitals.length > 0 && (
               <section className="rounded-2xl border border-[#e5e0d8] bg-white overflow-hidden">
@@ -682,10 +690,11 @@ export default function CheckoutPhase2() {
           </section>
         )}
 
-        {!phase1.hasProducts && phase1.hasGiftCards && (
+        {isGiftCardsOnly && (
           <section className="rounded-2xl border border-[#e5e0d8] bg-white px-6 py-5">
             <p className="text-sm text-[#555]">
               Gift cards are delivered digitally — no shipping address needed.
+              Shipping is free.
             </p>
           </section>
         )}
@@ -774,12 +783,12 @@ export default function CheckoutPhase2() {
               <span>Shipping</span>
               <span
                 className={
-                  isHospitalOrClinic || shippingCost === 0
+                  isGiftCardsOnly || isHospitalOrClinic || shippingCost === 0
                     ? "text-emerald-600 font-medium"
                     : "font-medium text-[#1b2a4a]"
                 }
               >
-                {isHospitalOrClinic || shippingCost === 0
+                {isGiftCardsOnly || isHospitalOrClinic || shippingCost === 0
                   ? "Free"
                   : shippingMethod === "express"
                   ? "$15.00"
