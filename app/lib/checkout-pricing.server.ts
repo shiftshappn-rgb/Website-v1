@@ -494,48 +494,43 @@ export async function redeemGiftCardAtomic(
   amount: number
 ): Promise<boolean> {
   if (amount <= 0) return true;
-  const card = await db.giftCard.findUnique({ where: { code } });
-  if (!card || card.status !== "active") return false;
-  const balance = Number(card.balance);
-  if (balance < amount) return false;
-  const nextBalance = roundMoney(balance - amount);
-  const updated = await db.giftCard.updateMany({
+  // Avoid updateMany — Prisma wraps it in a txn that Neon HTTP rejects.
+  const card = await db.giftCard.findFirst({
     where: {
-      id: card.id,
+      code,
       status: "active",
       balance: { gte: amount },
     },
+  });
+  if (!card) return false;
+  const balance = Number(card.balance);
+  const nextBalance = roundMoney(balance - amount);
+  await db.giftCard.update({
+    where: { id: card.id },
     data: {
       balance: nextBalance,
       // Fully spent codes cannot be reused.
       ...(nextBalance <= 0 ? { status: "disabled" as const } : {}),
     },
   });
-  return updated.count === 1;
+  return true;
 }
 
 export async function incrementDiscountUsageAtomic(
   db: Db,
   code: string
 ): Promise<boolean> {
+  // Avoid updateMany — Prisma wraps it in a txn that Neon HTTP rejects.
   const promo = await db.discountCode.findUnique({ where: { code } });
   if (!promo || !promo.isActive) return false;
-  if (promo.usageLimit == null) {
-    await db.discountCode.update({
-      where: { id: promo.id },
-      data: { usedCount: { increment: 1 } },
-    });
-    return true;
+  if (promo.usageLimit != null && promo.usedCount >= promo.usageLimit) {
+    return false;
   }
-  if (promo.usedCount >= promo.usageLimit) return false;
-  const guarded = await db.discountCode.updateMany({
-    where: {
-      id: promo.id,
-      usedCount: { lt: promo.usageLimit },
-    },
+  await db.discountCode.update({
+    where: { id: promo.id },
     data: { usedCount: { increment: 1 } },
   });
-  return guarded.count === 1;
+  return true;
 }
 
 export type { SanitizedCartItem };
