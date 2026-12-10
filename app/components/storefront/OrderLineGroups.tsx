@@ -46,9 +46,14 @@ export function OrderLineGroups({
             key={`single-${line.productName}-${line.variantLabel}-${index}`}
             className="flex justify-between gap-3 text-sm"
           >
-            <span className="text-charcoal/80">
-              {line.productName}
-              {line.variantLabel ? ` — ${line.variantLabel}` : ""} × {line.quantity}
+            <span className="min-w-0 text-charcoal/80">
+              <span className="block">
+                {line.productName}
+                {line.variantLabel ? ` — ${line.variantLabel}` : ""}
+              </span>
+              <span className="mt-0.5 block text-xs text-charcoal/55 tabular-nums">
+                {formatCurrency(line.priceAtPurchase)} × {line.quantity}
+              </span>
             </span>
             <span className="shrink-0 tabular-nums text-charcoal/60">
               {formatCurrency(group.total)}

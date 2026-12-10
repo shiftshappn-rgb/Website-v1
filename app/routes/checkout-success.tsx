@@ -116,18 +116,24 @@ function serializeOrder(order: {
   status: string;
   deliveryCode?: string | null;
   items: Array<{
+    lineType?: string;
     productName: string;
     variantLabel: string;
     quantity: number;
     priceAtPurchase: { toString(): string } | number;
   }>;
 }) {
+  const isGiftCardsOnly =
+    order.items.length > 0 &&
+    order.items.every((item) => (item.lineType ?? "product") === "gift_card");
+
   return {
     orderNumber: order.orderNumber,
     email: order.email,
     total: Number(order.total),
     status: order.status,
-    deliveryCode: order.deliveryCode ?? null,
+    isGiftCardsOnly,
+    deliveryCode: isGiftCardsOnly ? null : order.deliveryCode ?? null,
     items: order.items.map((item) => ({
       productName: item.productName,
       variantLabel: item.variantLabel,
@@ -146,9 +152,8 @@ export default function CheckoutSuccess({ loaderData }: Route.ComponentProps) {
         <div className="w-full max-w-lg text-center">
           <h1 className="mb-3 font-serif text-3xl text-navy">We couldn&apos;t find that order</h1>
           <p className="mb-8 text-charcoal/70">
-            This confirmation link is incomplete. If you placed an order, your confirmation
-            email has your order number and delivery code. Signed-in customers can also find it
-            under Orders.
+            This confirmation link is incomplete. If you placed an order, check your confirmation
+            email for the order number. Signed-in customers can also find it under Orders.
           </p>
           <div className="flex flex-col justify-center gap-3 sm:flex-row">
             <Link
@@ -187,7 +192,20 @@ export default function CheckoutSuccess({ loaderData }: Route.ComponentProps) {
               email has been sent to {order.email}.
             </p>
             <p className="mb-8 text-2xl font-medium text-navy">{formatCurrency(order.total)}</p>
-            {order.deliveryCode ? (
+            {order.isGiftCardsOnly ? (
+              <div className="mb-8 rounded-2xl border border-navy/10 bg-white p-6 text-center shadow-[0_14px_36px_rgba(17,26,34,0.05)]">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-navy/45">
+                  Digital delivery
+                </p>
+                <p className="mt-3 text-sm text-charcoal/70">
+                  Your e-gift card code(s) are on the way to{" "}
+                  <strong>{order.email}</strong>. Check your inbox to redeem them at checkout.
+                </p>
+                <p className="mt-3 text-sm text-charcoal/55">
+                  Create an account with that email to see gift cards under Account → Rewards.
+                </p>
+              </div>
+            ) : order.deliveryCode ? (
               <div className="mb-8 rounded-2xl border border-navy/10 bg-white p-6 text-center shadow-[0_14px_36px_rgba(17,26,34,0.05)]">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-navy/45">
                   Delivery code
@@ -205,7 +223,7 @@ export default function CheckoutSuccess({ loaderData }: Route.ComponentProps) {
               </div>
             ) : (
               <p className="mb-8 text-sm text-charcoal/55">
-                Save this page or check your email for your delivery code. Create an account with{" "}
+                Save this page or check your email for your order details. Create an account with{" "}
                 <strong>{order.email}</strong> to see this order under Orders.
               </p>
             )}
