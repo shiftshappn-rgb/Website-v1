@@ -155,14 +155,12 @@ function CheckoutForm() {
     | { taxRatePercent?: number }
     | undefined;
   const taxRatePercent = checkoutLayout?.taxRatePercent ?? DEFAULT_TAX_RATE_PERCENT;
-  const { items: cartItems, isGiftCardsOnly } = useCart();
+  const { items: cartItems } = useCart();
   const { updatePhase1, setCartItems, nextPhase } = useCheckout();
   const navigate = useNavigate();
   const logout = useFetcher();
   const [isHydrated, setIsHydrated] = useState(false);
   const isLoggedIn = !!loggedInCustomer;
-  const giftCardsOnly = isHydrated && isGiftCardsOnly();
-
   useEffect(() => setIsHydrated(true), []);
 
   const typedCartItems = (isHydrated ? cartItems : []).map((item) => ({
@@ -182,6 +180,13 @@ function CheckoutForm() {
     setGroupId: item.setGroupId,
     packGroupId: item.packGroupId,
   }));
+
+  const giftCardsOnly =
+    isHydrated &&
+    typedCartItems.length > 0 &&
+    typedCartItems.every(
+      (item) => item.kind === "gift_card" || item.productId === "gift-card"
+    );
 
   const [discountCode, setDiscountCode] = useState("");
   const [giftCardCode, setGiftCardCode] = useState("");
