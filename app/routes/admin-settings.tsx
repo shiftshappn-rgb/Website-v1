@@ -46,7 +46,7 @@ async function loadSettings(): Promise<SettingsMap> {
     storeName: map.storeName ?? "ShiftsHappn",
     supportEmail: map.supportEmail ?? "",
     freeShippingThreshold: map.freeShippingThreshold ?? "100",
-    taxRate: map.taxRate ?? "13",
+    taxRate: map.taxRate ?? "0",
     announcementBanner: map.announcementBanner ?? "",
   };
 }
@@ -75,7 +75,7 @@ export async function action({ request }: Route.ActionArgs) {
   const storeName = String(formData.get("storeName") ?? "").trim();
   const supportEmail = String(formData.get("supportEmail") ?? "").trim();
   const freeShippingThreshold = parseMoney(formData.get("freeShippingThreshold") ?? "100");
-  const taxRateRaw = parseFloat(String(formData.get("taxRate") ?? "13"));
+  const taxRateRaw = parseFloat(String(formData.get("taxRate") ?? "0"));
   const taxRate = Number.isFinite(taxRateRaw)
     ? Math.min(100, Math.max(0, Math.round(taxRateRaw * 100) / 100))
     : 13;

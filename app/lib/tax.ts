@@ -1,4 +1,5 @@
-export const DEFAULT_TAX_RATE_PERCENT = 13;
+/** 0 = listed prices are tax-inclusive (no tax line at checkout). */
+export const DEFAULT_TAX_RATE_PERCENT = 0;
 
 export function clampTaxPercent(value: number): number {
   if (!Number.isFinite(value) || value < 0) return 0;

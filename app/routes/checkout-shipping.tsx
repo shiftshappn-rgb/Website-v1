@@ -134,7 +134,7 @@ function LocationCard({
 
 export default function CheckoutPhase2() {
   const { locations, savedAddresses, customerName } = useLoaderData<typeof loader>();
-  const { updatePhase2, formData, hydrated } = useCheckout();
+  const { updatePhase1, updatePhase2, formData, hydrated } = useCheckout();
   const { phase1, cartItems } = formData ?? {};
   const navigate = useNavigate();
 
@@ -186,6 +186,26 @@ export default function CheckoutPhase2() {
         : (phase1?.subtotal ?? 0) >= 100
           ? 0
           : 9.95;
+
+  const discountAmount = phase1?.discountAmount ?? 0;
+  const giftCardCode = (phase1?.giftCardCode ?? "").trim().toUpperCase();
+  const giftCardBalance = Math.max(
+    0,
+    Number(phase1?.giftCardBalance ?? phase1?.giftCardAmount ?? 0)
+  );
+  const giftCardAmount =
+    giftCardCode && giftCardBalance > 0
+      ? Math.round(
+          Math.min(
+            giftCardBalance,
+            Math.max(0, (phase1?.subtotal ?? 0) - discountAmount) + shippingCost
+          ) * 100
+        ) / 100
+      : 0;
+  const estimatedTotal = Math.max(
+    0,
+    (phase1?.subtotal ?? 0) - discountAmount - giftCardAmount + shippingCost
+  );
 
   const canContinue = isGiftCardsOnly
     ? true
@@ -288,6 +308,9 @@ export default function CheckoutPhase2() {
         phase2Data?: Parameters<typeof updatePhase2>[0] & {
           billingAddress?: typeof billingAddress;
         };
+        giftCardAmount?: number;
+        giftCardBalance?: number;
+        discountAmount?: number;
         redirectTo?: string;
         error?: string;
         fieldErrors?: Record<string, string>;
@@ -302,6 +325,24 @@ export default function CheckoutPhase2() {
         setError(result?.error || "Unable to save shipping details.");
         setIsSubmitting(false);
         return;
+      }
+
+      if (
+        typeof result.giftCardAmount === "number" ||
+        typeof result.giftCardBalance === "number" ||
+        typeof result.discountAmount === "number"
+      ) {
+        updatePhase1({
+          ...(typeof result.giftCardAmount === "number"
+            ? { giftCardAmount: result.giftCardAmount }
+            : {}),
+          ...(typeof result.giftCardBalance === "number"
+            ? { giftCardBalance: result.giftCardBalance }
+            : {}),
+          ...(typeof result.discountAmount === "number"
+            ? { discountAmount: result.discountAmount }
+            : {}),
+        });
       }
 
       updatePhase2({
@@ -741,12 +782,7 @@ export default function CheckoutPhase2() {
               <span className="flex items-center justify-between w-full px-2">
                 <span>Continue to Payment</span>
                 <span className="flex items-center gap-1 opacity-80">
-                  {formatCurrency(
-                    (phase1.subtotal ?? 0) -
-                      (phase1.discountAmount ?? 0) -
-                      (phase1.giftCardAmount ?? 0) +
-                      shippingCost
-                  )}
+                  {formatCurrency(estimatedTotal)}
                   <svg className="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 8l4 4m0 0l-4 4m4-4H3" />
                   </svg>
@@ -767,16 +803,30 @@ export default function CheckoutPhase2() {
               <span>Items</span>
               <span className="font-medium text-[#1b2a4a]">{formatCurrency(phase1.subtotal ?? 0)}</span>
             </div>
-            {(phase1.discountAmount ?? 0) > 0 && (
+            {discountAmount > 0 && (
               <div className="flex justify-between text-emerald-600">
-                <span>Discount</span>
-                <span>−{formatCurrency(phase1.discountAmount ?? 0)}</span>
+                <span className="flex items-center gap-1.5">
+                  Discount
+                  {phase1.promoCode ? (
+                    <span className="text-xs bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded font-mono">
+                      {phase1.promoCode}
+                    </span>
+                  ) : null}
+                </span>
+                <span>−{formatCurrency(discountAmount)}</span>
               </div>
             )}
-            {(phase1.giftCardAmount ?? 0) > 0 && (
+            {giftCardAmount > 0 && (
               <div className="flex justify-between text-emerald-600">
-                <span>Gift Card</span>
-                <span>−{formatCurrency(phase1.giftCardAmount ?? 0)}</span>
+                <span className="flex items-center gap-1.5">
+                  Gift card
+                  {giftCardCode ? (
+                    <span className="text-xs bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded font-mono">
+                      {giftCardCode}
+                    </span>
+                  ) : null}
+                </span>
+                <span>−{formatCurrency(giftCardAmount)}</span>
               </div>
             )}
             <div className="flex justify-between text-[#555]">

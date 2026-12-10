@@ -182,6 +182,7 @@ export async function action({ request }: Route.ActionArgs) {
         giftCardCode: quote.giftCardCode,
         discountAmount: quote.discountAmount,
         giftCardAmount: quote.giftCardAmount,
+        giftCardBalance: quote.giftCardBalance,
         subtotal: quote.subtotal,
         hasGiftCards: quote.hasGiftCards,
         hasProducts: quote.hasProducts,
