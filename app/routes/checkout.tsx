@@ -1,21 +1,9 @@
-import { data } from "react-router";
 import type { Route } from "./+types/checkout";
 import { tryDb } from "~/db.server";
-import {
-  verifyPassword,
-  hashPassword,
-  getCustomer,
-  commitCustomerSessionCookie,
-} from "~/lib/session.server";
+import { getCustomer } from "~/lib/session.server";
 import { isGoogleOAuthConfigured } from "~/lib/google-auth.server";
 import { GoogleSignInButton } from "~/components/auth/GoogleSignInButton";
 import { OrderLineGroups } from "~/components/storefront/OrderLineGroups";
-import { buildCheckoutQuote } from "~/lib/checkout-pricing.server";
-import { assertSameOrigin, rateLimit } from "~/lib/checkout-security.server";
-import {
-  hasFieldErrors,
-  validatePhase1Fields,
-} from "~/lib/checkout-validation";
 import { buildMeta } from "~/lib/seo";
 import { useCheckout } from "~/lib/checkout-context";
 import { useCart } from "~/lib/cart";
@@ -26,7 +14,6 @@ import { Button } from "~/components/ui/shadcn-button";
 import { Input as ShadInput } from "~/components/ui/shadcn-input";
 import { Badge } from "~/components/ui/shadcn-badge";
 import { computeTaxAmount, DEFAULT_TAX_RATE_PERCENT, taxLabel } from "~/lib/tax";
-import { validatePasswordStrength } from "~/lib/auth-validation";
 
 export function meta({}: Route.MetaArgs) {
   return buildMeta({
@@ -63,167 +50,6 @@ export async function loader({ request }: Route.LoaderArgs) {
         }
       : null,
   };
-}
-
-export async function action({ request }: Route.ActionArgs) {
-  const origin = assertSameOrigin(request);
-  if (!origin.ok) {
-    return data({ error: origin.error }, { status: 403 });
-  }
-
-  const db = tryDb();
-  if (!db) return data({ error: "Store unavailable" }, { status: 503 });
-
-  const formData = await request.formData();
-  const cartJson = String(formData.get("cart") ?? "[]");
-  let cartItems: unknown = [];
-  try {
-    cartItems = JSON.parse(cartJson);
-  } catch {
-    return data({ error: "Invalid cart data" }, { status: 400 });
-  }
-
-  const accountChoice = String(formData.get("accountChoice") ?? "guest");
-  const emailFromForm = String(formData.get("email") ?? "");
-  const password = String(formData.get("password") ?? "");
-  const name = String(formData.get("name") ?? "").trim();
-  const discountCodeRaw = String(formData.get("discountCode") ?? "").trim().toUpperCase();
-  const giftCardCodeRaw = String(formData.get("giftCardCode") ?? "").trim().toUpperCase();
-
-  const phase1Check = validatePhase1Fields({
-    accountChoice,
-    email: emailFromForm,
-    password,
-    name,
-    cartItems,
-  });
-  if (hasFieldErrors(phase1Check.fieldErrors)) {
-    return data(
-      {
-        error: Object.values(phase1Check.fieldErrors)[0],
-        fieldErrors: phase1Check.fieldErrors,
-      },
-      { status: 400 }
-    );
-  }
-
-  if (discountCodeRaw || giftCardCodeRaw) {
-    const limited = await rateLimit(request, "checkout-promo", {
-      limit: 30,
-      windowMs: 60_000,
-    });
-    if (!limited.ok) {
-      return data({ error: limited.error }, { status: 429 });
-    }
-  }
-
-  const quoted = await buildCheckoutQuote(db, {
-    cartItems,
-    promoCode: discountCodeRaw || undefined,
-    giftCardCode: giftCardCodeRaw || undefined,
-    phase2: null,
-    email: phase1Check.email,
-  });
-  if (!quoted.ok) {
-    return data(
-      { error: quoted.error, fieldErrors: quoted.fieldErrors },
-      { status: 400 }
-    );
-  }
-  const quote = quoted.quote;
-
-  const sessionCustomer = await getCustomer(request);
-  let customerId: string | undefined;
-  let email = phase1Check.email;
-  let resolvedAccountChoice = phase1Check.accountChoice ?? "guest";
-  let shouldSetSession = false;
-
-  if (sessionCustomer) {
-    customerId = sessionCustomer.id;
-    email = sessionCustomer.email;
-    resolvedAccountChoice = "login";
-  } else if (phase1Check.accountChoice === "login") {
-    const limited = await rateLimit(request, "checkout-login", {
-      limit: 10,
-      windowMs: 60_000,
-    });
-    if (!limited.ok) {
-      return data({ error: limited.error }, { status: 429 });
-    }
-    const customer = await db.customer.findUnique({ where: { email } });
-    if (!customer?.passwordHash) {
-      return data(
-        { error: "Invalid email or password.", fieldErrors: { password: "Invalid email or password." } },
-        { status: 401 }
-      );
-    }
-    const valid = await verifyPassword(password, customer.passwordHash);
-    if (!valid) {
-      return data(
-        { error: "Invalid email or password.", fieldErrors: { password: "Invalid email or password." } },
-        { status: 401 }
-      );
-    }
-    customerId = customer.id;
-    shouldSetSession = true;
-  } else if (phase1Check.accountChoice === "register") {
-    const limited = await rateLimit(request, "checkout-register", {
-      limit: 5,
-      windowMs: 60_000,
-    });
-    if (!limited.ok) {
-      return data({ error: limited.error }, { status: 429 });
-    }
-    const strength = validatePasswordStrength(password);
-    if (strength) {
-      return data(
-        { error: strength, fieldErrors: { password: strength } },
-        { status: 400 }
-      );
-    }
-    const existing = await db.customer.findUnique({ where: { email } });
-    if (existing) {
-      return data(
-        {
-          error: "An account with this email already exists.",
-          fieldErrors: { email: "An account with this email already exists." },
-        },
-        { status: 409 }
-      );
-    }
-    const passwordHash = await hashPassword(password);
-    const customer = await db.customer.create({
-      data: { email, name: name || null, passwordHash, marketingOptIn: false },
-    });
-    customerId = customer.id;
-    shouldSetSession = true;
-  }
-
-  const headers: HeadersInit = {};
-  if (shouldSetSession && customerId) {
-    headers["Set-Cookie"] = await commitCustomerSessionCookie(customerId);
-  }
-
-  return data(
-    {
-      success: true,
-      redirectTo: "/checkout/shipping",
-      phase1Data: {
-        accountChoice: resolvedAccountChoice,
-        email,
-        customerId,
-        promoCode: quote.promoCode,
-        giftCardCode: quote.giftCardCode,
-        discountAmount: quote.discountAmount,
-        giftCardAmount: quote.giftCardAmount,
-        subtotal: quote.subtotal,
-        hasGiftCards: quote.hasGiftCards,
-        hasProducts: quote.hasProducts,
-      },
-      lineItems: quote.lines,
-    },
-    { headers }
-  );
 }
 
 // ── Order Summary Sidebar ──────────────────────────────────────────────────────
@@ -329,12 +155,13 @@ function CheckoutForm() {
     | { taxRatePercent?: number }
     | undefined;
   const taxRatePercent = checkoutLayout?.taxRatePercent ?? DEFAULT_TAX_RATE_PERCENT;
-  const { items: cartItems } = useCart();
+  const { items: cartItems, isGiftCardsOnly } = useCart();
   const { updatePhase1, setCartItems, nextPhase } = useCheckout();
   const navigate = useNavigate();
   const logout = useFetcher();
   const [isHydrated, setIsHydrated] = useState(false);
   const isLoggedIn = !!loggedInCustomer;
+  const giftCardsOnly = isHydrated && isGiftCardsOnly();
 
   useEffect(() => setIsHydrated(true), []);
 
@@ -386,14 +213,18 @@ function CheckoutForm() {
       const formData = new FormData();
       formData.append("intent", "submit");
       formData.append("cart", JSON.stringify(typedCartItems));
-      formData.append("discountCode", discountCode);
-      formData.append("giftCardCode", giftCardCode);
+      formData.append("discountCode", giftCardsOnly ? "" : discountCode);
+      formData.append("giftCardCode", giftCardsOnly ? "" : giftCardCode);
       formData.append("accountChoice", isLoggedIn ? "login" : accountChoice);
       formData.append("email", isLoggedIn ? loggedInCustomer!.email : email);
       formData.append("password", password);
       formData.append("name", name);
 
-      const response = await fetch("/checkout", { method: "POST", body: formData });
+      const response = await fetch("/api/checkout/phase1", {
+        method: "POST",
+        body: formData,
+        headers: { Accept: "application/json" },
+      });
       let result: {
         success?: boolean;
         phase1Data?: Parameters<typeof updatePhase1>[0];
@@ -640,44 +471,48 @@ function CheckoutForm() {
             </div>
           </section>
 
-          {/* Promo & Gift Card */}
-          <section className="rounded-2xl border border-[#e5e0d8] bg-white overflow-hidden">
-            <div className="px-6 py-5 border-b border-[#e5e0d8]">
-              <h2 className="font-serif text-base font-semibold text-[#1b2a4a]">Promo &amp; Gift Cards</h2>
-            </div>
-            <div className="px-6 py-5 space-y-4">
-              <div className="flex gap-2">
-                <ShadInput
-                  placeholder="Promo code (e.g. SAVE10)"
-                  value={discountCode}
-                  onChange={(e) => setDiscountCode(e.target.value.toUpperCase())}
-                  className="border-[#d1ccc3] focus-visible:ring-[#1b2a4a] rounded-xl font-mono"
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="flex-shrink-0 rounded-xl border-[#d1ccc3] text-[#1b2a4a] hover:bg-[#f0ece6]"
-                >
-                  Apply
-                </Button>
+          {/* Promo & gift codes only apply to product orders */}
+          {!giftCardsOnly ? (
+            <section className="rounded-2xl border border-[#e5e0d8] bg-white overflow-hidden">
+              <div className="px-6 py-5 border-b border-[#e5e0d8]">
+                <h2 className="font-serif text-base font-semibold text-[#1b2a4a]">
+                  Promo &amp; Gift Cards
+                </h2>
               </div>
-              <div className="flex gap-2">
-                <ShadInput
-                  placeholder="Gift card code"
-                  value={giftCardCode}
-                  onChange={(e) => setGiftCardCode(e.target.value.toUpperCase())}
-                  className="border-[#d1ccc3] focus-visible:ring-[#1b2a4a] rounded-xl font-mono"
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="flex-shrink-0 rounded-xl border-[#d1ccc3] text-[#1b2a4a] hover:bg-[#f0ece6]"
-                >
-                  Apply
-                </Button>
+              <div className="px-6 py-5 space-y-4">
+                <div className="flex gap-2">
+                  <ShadInput
+                    placeholder="Promo code (e.g. SAVE10)"
+                    value={discountCode}
+                    onChange={(e) => setDiscountCode(e.target.value.toUpperCase())}
+                    className="border-[#d1ccc3] focus-visible:ring-[#1b2a4a] rounded-xl font-mono"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="flex-shrink-0 rounded-xl border-[#d1ccc3] text-[#1b2a4a] hover:bg-[#f0ece6]"
+                  >
+                    Apply
+                  </Button>
+                </div>
+                <div className="flex gap-2">
+                  <ShadInput
+                    placeholder="Gift card code"
+                    value={giftCardCode}
+                    onChange={(e) => setGiftCardCode(e.target.value.toUpperCase())}
+                    className="border-[#d1ccc3] focus-visible:ring-[#1b2a4a] rounded-xl font-mono"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="flex-shrink-0 rounded-xl border-[#d1ccc3] text-[#1b2a4a] hover:bg-[#f0ece6]"
+                  >
+                    Apply
+                  </Button>
+                </div>
               </div>
-            </div>
-          </section>
+            </section>
+          ) : null}
 
           {/* Error */}
           {error && (
