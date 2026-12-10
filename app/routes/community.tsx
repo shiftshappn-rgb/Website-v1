@@ -179,7 +179,7 @@ export default function Community({ loaderData }: Route.ComponentProps) {
               <p className="text-4xl font-medium tabular-nums">{crew.points} pts</p>
               <p className="mt-2 max-w-md text-sm text-white/75">
                 {crew.name ? `${crew.name}, you earn` : "You earn"} 1 point for every dollar on a
-                paid order. 100 points is a $5 store credit.
+                paid order. 100 points is a $1 CAD store credit.
               </p>
             </div>
             <Link

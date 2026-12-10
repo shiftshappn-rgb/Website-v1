@@ -78,7 +78,7 @@ export default function AccountRewards({ loaderData }: Route.ComponentProps) {
       <h1 className="font-serif text-3xl text-navy">Rewards</h1>
       <p className="mt-3 text-4xl font-medium text-navy">{loaderData.points} pts</p>
       <p className="mt-2 text-sm text-charcoal/60">
-        Earn 1 point for every dollar on a paid order. 100 points is a $5 store credit —
+        Earn 1 point for every dollar on a paid order. 100 points is a $1 CAD store credit —
         ask us to apply it, or we will add checkout redemption next.
       </p>
 
