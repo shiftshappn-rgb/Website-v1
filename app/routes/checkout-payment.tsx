@@ -27,6 +27,7 @@ type Phase1 = {
   subtotal?: number;
   discountAmount?: number;
   giftCardAmount?: number;
+  giftCardBalance?: number;
   giftCardCode?: string;
   promoCode?: string;
 };
@@ -53,8 +54,18 @@ type Phase2 = {
 function computeTotals(phase1: Phase1, phase2: Phase2, taxRatePercent: number) {
   const subtotal = Number(phase1.subtotal ?? 0);
   const discountAmount = Number(phase1.discountAmount ?? 0);
-  const giftCardAmount = Number(phase1.giftCardAmount ?? 0);
   const shippingCost = Number(phase2.shippingCost ?? 0);
+  const balance = Math.max(
+    0,
+    Number(phase1.giftCardBalance ?? phase1.giftCardAmount ?? 0)
+  );
+  const giftCardAmount =
+    (phase1.giftCardCode ?? "").trim() && balance > 0
+      ? Math.round(
+          Math.min(balance, Math.max(0, subtotal - discountAmount) + shippingCost) *
+            100
+        ) / 100
+      : Number(phase1.giftCardAmount ?? 0);
   const merchandise = Math.max(0, subtotal - discountAmount - giftCardAmount);
   const tax = computeTaxAmount(merchandise + shippingCost, taxRatePercent);
   const total = Math.max(0, merchandise + shippingCost + tax);
@@ -642,14 +653,22 @@ export default function CheckoutPhase3() {
             <TotalsRow label="Subtotal" value={formatCurrency(totals.subtotal)} />
             {totals.discountAmount > 0 && (
               <TotalsRow
-                label={`Discount (${phase1.promoCode ?? ""})`}
+                label={
+                  phase1.promoCode
+                    ? `Discount (${phase1.promoCode})`
+                    : "Discount"
+                }
                 value={`−${formatCurrency(totals.discountAmount)}`}
                 green
               />
             )}
             {totals.giftCardAmount > 0 && (
               <TotalsRow
-                label="Gift Card"
+                label={
+                  phase1.giftCardCode
+                    ? `Gift card (${phase1.giftCardCode})`
+                    : "Gift card"
+                }
                 value={`−${formatCurrency(totals.giftCardAmount)}`}
                 green
               />

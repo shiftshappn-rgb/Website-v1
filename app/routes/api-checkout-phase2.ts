@@ -81,6 +81,9 @@ export async function action({ request }: Route.ActionArgs) {
   return json({
     success: true,
     redirectTo: "/checkout/payment",
+    giftCardAmount: quoted.quote.giftCardAmount,
+    giftCardBalance: quoted.quote.giftCardBalance,
+    discountAmount: quoted.quote.discountAmount,
     phase2Data: {
       deliveryLocationId: quoted.quote.deliveryLocationId ?? deliveryLocationId,
       deliveryTimeSlotId: quoted.quote.deliveryTimeSlotId ?? deliveryTimeSlotId,

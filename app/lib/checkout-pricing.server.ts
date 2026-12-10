@@ -52,6 +52,8 @@ export type CheckoutQuote = {
   subtotal: number;
   discountAmount: number;
   giftCardAmount: number;
+  /** Remaining gift card balance at quote time (before this redemption). */
+  giftCardBalance: number;
   shippingCost: number;
   tax: number;
   total: number;
@@ -428,17 +430,16 @@ export async function buildCheckoutQuote(
   }
 
   let giftCardAmount = 0;
+  let giftCardBalance = 0;
   if (giftCardCode && hasProducts) {
     const resolved = await resolveGiftCard(db, giftCardCode);
     if ("error" in resolved) {
       const message = resolved.error || "That gift card is not valid.";
       return { ok: false, error: message, fieldErrors: { giftCardCode: message } };
     }
+    giftCardBalance = roundMoney(Number(resolved.card.balance));
     const merchandise = Math.max(0, subtotal - discountAmount);
-    giftCardAmount = Math.min(
-      Number(resolved.card.balance),
-      merchandise + shippingCost
-    );
+    giftCardAmount = Math.min(giftCardBalance, merchandise + shippingCost);
     giftCardAmount = roundMoney(giftCardAmount);
   }
 
@@ -467,6 +468,7 @@ export async function buildCheckoutQuote(
       subtotal,
       discountAmount: roundMoney(discountAmount),
       giftCardAmount,
+      giftCardBalance,
       shippingCost,
       tax,
       total,

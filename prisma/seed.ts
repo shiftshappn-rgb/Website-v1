@@ -753,7 +753,7 @@ async function main() {
   await db.siteSetting.upsert({
     where: { key: "taxRate" },
     update: {},
-    create: { key: "taxRate", value: { percent: 13 } },
+    create: { key: "taxRate", value: { percent: 0 } },
   });
 
   const hospitals = [

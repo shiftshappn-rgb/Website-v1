@@ -38,6 +38,8 @@ export type Phase1Data = {
   giftCardCode?: string;
   discountAmount: number;
   giftCardAmount: number;
+  /** Remaining balance when the card was applied (used to recompute as shipping changes). */
+  giftCardBalance?: number;
   subtotal: number;
   hasGiftCards: boolean;
   hasProducts: boolean;

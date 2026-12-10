@@ -526,7 +526,7 @@ export default function ProductDetail({ loaderData }: Route.ComponentProps) {
                 </p>
               ) : null}
               <p className="mt-3 text-center text-[12px] text-charcoal/45">
-                HST applied at checkout.{" "}
+                HST included in the price.{" "}
                 <Link to="/policies/returns" className="underline underline-offset-4 hover:text-navy">
                   Free size exchange within 30 days.
                 </Link>

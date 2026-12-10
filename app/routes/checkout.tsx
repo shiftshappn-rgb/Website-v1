@@ -120,7 +120,12 @@ function OrderSummary({
         )}
         {giftCardCode && giftCardAmount > 0 && (
           <div className="flex justify-between text-emerald-600">
-            <span>Gift Card</span>
+            <span className="flex items-center gap-1.5">
+              Gift card
+              <span className="text-xs bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded font-mono">
+                {giftCardCode}
+              </span>
+            </span>
             <span>−{formatCurrency(giftCardAmount)}</span>
           </div>
         )}
@@ -190,6 +195,14 @@ function CheckoutForm() {
 
   const [discountCode, setDiscountCode] = useState("");
   const [giftCardCode, setGiftCardCode] = useState("");
+  const [appliedPromoCode, setAppliedPromoCode] = useState("");
+  const [appliedGiftCardCode, setAppliedGiftCardCode] = useState("");
+  const [discountAmount, setDiscountAmount] = useState(0);
+  const [giftCardAmount, setGiftCardAmount] = useState(0);
+  const [promoMessage, setPromoMessage] = useState<string | null>(null);
+  const [giftCardMessage, setGiftCardMessage] = useState<string | null>(null);
+  const [isApplyingPromo, setIsApplyingPromo] = useState(false);
+  const [isApplyingGiftCard, setIsApplyingGiftCard] = useState(false);
   const [accountChoice, setAccountChoice] = useState<"guest" | "login" | "register">(
     isLoggedIn ? "login" : "guest"
   );
@@ -200,13 +213,146 @@ function CheckoutForm() {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const discountAmount = 0;
-  const giftCardAmount = 0;
   const subtotal = typedCartItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
   const shipping = 0;
   const merchandise = Math.max(0, subtotal - discountAmount);
   const tax = computeTaxAmount(merchandise + shipping - giftCardAmount, taxRatePercent);
   const total = Math.max(0, merchandise + shipping - giftCardAmount + tax);
+
+  async function quoteCodes(opts: {
+    promo?: string;
+    giftCard?: string;
+  }): Promise<{
+    ok: boolean;
+    error?: string;
+    fieldErrors?: Record<string, string>;
+    discountAmount?: number;
+    giftCardAmount?: number;
+    promoCode?: string;
+    giftCardCode?: string;
+  }> {
+    const formData = new FormData();
+    formData.append("cart", JSON.stringify(typedCartItems));
+    formData.append("discountCode", opts.promo ?? "");
+    formData.append("giftCardCode", opts.giftCard ?? "");
+    const response = await fetch("/api/checkout/quote", {
+      method: "POST",
+      body: formData,
+      headers: { Accept: "application/json" },
+    });
+    let result: {
+      success?: boolean;
+      error?: string;
+      fieldErrors?: Record<string, string>;
+      discountAmount?: number;
+      giftCardAmount?: number;
+      promoCode?: string;
+      giftCardCode?: string;
+    } | null = null;
+    try {
+      result = await response.json();
+    } catch {
+      result = null;
+    }
+    if (!result || !response.ok || !result.success) {
+      return {
+        ok: false,
+        error: result?.error || "Could not apply that code.",
+        fieldErrors: result?.fieldErrors,
+      };
+    }
+    return {
+      ok: true,
+      discountAmount: result.discountAmount ?? 0,
+      giftCardAmount: result.giftCardAmount ?? 0,
+      promoCode: result.promoCode ?? "",
+      giftCardCode: result.giftCardCode ?? "",
+    };
+  }
+
+  async function handleApplyPromo() {
+    const code = discountCode.trim().toUpperCase();
+    if (!code) {
+      setPromoMessage("Enter a promo code.");
+      return;
+    }
+    setIsApplyingPromo(true);
+    setPromoMessage(null);
+    setError(null);
+    try {
+      const result = await quoteCodes({
+        promo: code,
+        giftCard: appliedGiftCardCode || undefined,
+      });
+      if (!result.ok) {
+        setDiscountAmount(0);
+        setAppliedPromoCode("");
+        setPromoMessage(result.fieldErrors?.promoCode || result.error || "Invalid promo code.");
+        return;
+      }
+      if ((result.discountAmount ?? 0) <= 0 && code) {
+        setDiscountAmount(0);
+        setAppliedPromoCode("");
+        setPromoMessage("That promo code does not change this order.");
+        return;
+      }
+      setDiscountAmount(result.discountAmount ?? 0);
+      setAppliedPromoCode(result.promoCode || code);
+      if (result.giftCardCode) {
+        setGiftCardAmount(result.giftCardAmount ?? 0);
+        setAppliedGiftCardCode(result.giftCardCode);
+      }
+      setPromoMessage(`Promo applied −${formatCurrency(result.discountAmount ?? 0)}`);
+    } catch {
+      setPromoMessage("Unable to apply promo code. Try again.");
+    } finally {
+      setIsApplyingPromo(false);
+    }
+  }
+
+  async function handleApplyGiftCard() {
+    const code = giftCardCode.trim().toUpperCase();
+    if (!code) {
+      setGiftCardMessage("Enter a gift card code.");
+      return;
+    }
+    setIsApplyingGiftCard(true);
+    setGiftCardMessage(null);
+    setError(null);
+    try {
+      const result = await quoteCodes({
+        promo: appliedPromoCode || undefined,
+        giftCard: code,
+      });
+      if (!result.ok) {
+        setGiftCardAmount(0);
+        setAppliedGiftCardCode("");
+        setGiftCardMessage(
+          result.fieldErrors?.giftCardCode || result.error || "Invalid gift card."
+        );
+        return;
+      }
+      if ((result.giftCardAmount ?? 0) <= 0) {
+        setGiftCardAmount(0);
+        setAppliedGiftCardCode("");
+        setGiftCardMessage("That gift card has no remaining balance for this order.");
+        return;
+      }
+      setGiftCardAmount(result.giftCardAmount ?? 0);
+      setAppliedGiftCardCode(result.giftCardCode || code);
+      if (result.promoCode) {
+        setDiscountAmount(result.discountAmount ?? 0);
+        setAppliedPromoCode(result.promoCode);
+      }
+      setGiftCardMessage(
+        `Gift card ${result.giftCardCode || code} applied −${formatCurrency(result.giftCardAmount ?? 0)}`
+      );
+    } catch {
+      setGiftCardMessage("Unable to apply gift card. Try again.");
+    } finally {
+      setIsApplyingGiftCard(false);
+    }
+  }
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -218,8 +364,14 @@ function CheckoutForm() {
       const formData = new FormData();
       formData.append("intent", "submit");
       formData.append("cart", JSON.stringify(typedCartItems));
-      formData.append("discountCode", giftCardsOnly ? "" : discountCode);
-      formData.append("giftCardCode", giftCardsOnly ? "" : giftCardCode);
+      formData.append(
+        "discountCode",
+        giftCardsOnly ? "" : appliedPromoCode || discountCode
+      );
+      formData.append(
+        "giftCardCode",
+        giftCardsOnly ? "" : appliedGiftCardCode || giftCardCode
+      );
       formData.append("accountChoice", isLoggedIn ? "login" : accountChoice);
       formData.append("email", isLoggedIn ? loggedInCustomer!.email : email);
       formData.append("password", password);
@@ -485,35 +637,83 @@ function CheckoutForm() {
                 </h2>
               </div>
               <div className="px-6 py-5 space-y-4">
-                <div className="flex gap-2">
-                  <ShadInput
-                    placeholder="Promo code (e.g. SAVE10)"
-                    value={discountCode}
-                    onChange={(e) => setDiscountCode(e.target.value.toUpperCase())}
-                    className="border-[#d1ccc3] focus-visible:ring-[#1b2a4a] rounded-xl font-mono"
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="flex-shrink-0 rounded-xl border-[#d1ccc3] text-[#1b2a4a] hover:bg-[#f0ece6]"
-                  >
-                    Apply
-                  </Button>
+                <div className="space-y-2">
+                  <div className="flex gap-2">
+                    <ShadInput
+                      placeholder="Promo code (e.g. SAVE10)"
+                      value={discountCode}
+                      onChange={(e) => {
+                        const next = e.target.value.toUpperCase();
+                        setDiscountCode(next);
+                        if (appliedPromoCode && next !== appliedPromoCode) {
+                          setAppliedPromoCode("");
+                          setDiscountAmount(0);
+                          setPromoMessage(null);
+                        }
+                      }}
+                      className="border-[#d1ccc3] focus-visible:ring-[#1b2a4a] rounded-xl font-mono"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={isApplyingPromo}
+                      onClick={handleApplyPromo}
+                      className="flex-shrink-0 rounded-xl border-[#d1ccc3] text-[#1b2a4a] hover:bg-[#f0ece6]"
+                    >
+                      {isApplyingPromo ? "…" : "Apply"}
+                    </Button>
+                  </div>
+                  {promoMessage ? (
+                    <p
+                      className={`text-xs ${
+                        appliedPromoCode && discountAmount > 0
+                          ? "text-emerald-700"
+                          : "text-red-600"
+                      }`}
+                      role="status"
+                    >
+                      {promoMessage}
+                    </p>
+                  ) : null}
                 </div>
-                <div className="flex gap-2">
-                  <ShadInput
-                    placeholder="Gift card code"
-                    value={giftCardCode}
-                    onChange={(e) => setGiftCardCode(e.target.value.toUpperCase())}
-                    className="border-[#d1ccc3] focus-visible:ring-[#1b2a4a] rounded-xl font-mono"
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="flex-shrink-0 rounded-xl border-[#d1ccc3] text-[#1b2a4a] hover:bg-[#f0ece6]"
-                  >
-                    Apply
-                  </Button>
+                <div className="space-y-2">
+                  <div className="flex gap-2">
+                    <ShadInput
+                      placeholder="Gift card code"
+                      value={giftCardCode}
+                      onChange={(e) => {
+                        const next = e.target.value.toUpperCase();
+                        setGiftCardCode(next);
+                        if (appliedGiftCardCode && next !== appliedGiftCardCode) {
+                          setAppliedGiftCardCode("");
+                          setGiftCardAmount(0);
+                          setGiftCardMessage(null);
+                        }
+                      }}
+                      className="border-[#d1ccc3] focus-visible:ring-[#1b2a4a] rounded-xl font-mono"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={isApplyingGiftCard}
+                      onClick={handleApplyGiftCard}
+                      className="flex-shrink-0 rounded-xl border-[#d1ccc3] text-[#1b2a4a] hover:bg-[#f0ece6]"
+                    >
+                      {isApplyingGiftCard ? "…" : "Apply"}
+                    </Button>
+                  </div>
+                  {giftCardMessage ? (
+                    <p
+                      className={`text-xs ${
+                        appliedGiftCardCode && giftCardAmount > 0
+                          ? "text-emerald-700"
+                          : "text-red-600"
+                      }`}
+                      role="status"
+                    >
+                      {giftCardMessage}
+                    </p>
+                  ) : null}
                 </div>
               </div>
             </section>
@@ -575,8 +775,8 @@ function CheckoutForm() {
             tax={tax}
             taxRatePercent={taxRatePercent}
             total={total}
-            discountCode={discountCode}
-            giftCardCode={giftCardCode}
+            discountCode={appliedPromoCode}
+            giftCardCode={appliedGiftCardCode}
           />
         </div>
       </div>
