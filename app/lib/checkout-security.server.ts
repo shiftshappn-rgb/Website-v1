@@ -70,9 +70,9 @@ export function assertSameOrigin(request: Request):
     }
   }
 
-  // Same-site form navigations may omit Origin; allow when neither header is present
-  // only for non-API browser navigations. Resource fetch() usually sends Origin.
-  return { ok: true };
+  // Browser fetch() to JSON APIs sends Origin. Missing both Origin and Referer
+  // is typical of non-browser clients — fail closed for mutating requests.
+  return { ok: false, error: "Invalid request origin." };
 }
 
 function windowStart(windowMs: number): Date {

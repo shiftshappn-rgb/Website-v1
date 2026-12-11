@@ -4,7 +4,8 @@ import { normalizeEmail } from "~/lib/validation";
 type Db = PrismaClient;
 
 /**
- * Prefer session, then checkout phase1 id, then account matching the order email.
+ * Prefer signed-in session, then an account whose email matches the order email.
+ * Never trust a bare client-supplied customer id without email binding.
  */
 export async function resolveLoyaltyCustomerId(
   db: Db,
@@ -16,14 +17,6 @@ export async function resolveLoyaltyCustomerId(
 ): Promise<string | null> {
   if (opts.sessionCustomerId) return opts.sessionCustomerId;
 
-  if (opts.phase1CustomerId) {
-    const fromPhase1 = await db.customer.findUnique({
-      where: { id: opts.phase1CustomerId },
-      select: { id: true },
-    });
-    if (fromPhase1) return fromPhase1.id;
-  }
-
   const email = normalizeEmail(opts.email ?? "");
   if (!email) return null;
 
@@ -31,7 +24,14 @@ export async function resolveLoyaltyCustomerId(
     where: { email },
     select: { id: true },
   });
-  return byEmail?.id ?? null;
+  if (!byEmail) return null;
+
+  // Accept phase1 id only when it matches the email-bound account.
+  if (opts.phase1CustomerId && opts.phase1CustomerId !== byEmail.id) {
+    return byEmail.id;
+  }
+
+  return byEmail.id;
 }
 
 /** 1 point per whole CAD dollar of merchandise subtotal. */
@@ -64,13 +64,31 @@ export async function awardOrderLoyaltyPoints(
     where: { id: opts.customerId },
     data: { loyaltyPoints: { increment: points } },
   });
-  await db.loyaltyLedger.create({
-    data: {
-      customerId: opts.customerId,
-      points,
-      reason: `Order ${opts.orderNumber}`,
-      orderId: opts.orderId,
-    },
-  });
+
+  try {
+    await db.loyaltyLedger.create({
+      data: {
+        customerId: opts.customerId,
+        points,
+        reason: `Order ${opts.orderNumber}`,
+        orderId: opts.orderId,
+      },
+    });
+  } catch (error) {
+    // Concurrent award (checkout + webhook): roll back the points bump when possible.
+    const duplicate = await db.loyaltyLedger.findFirst({
+      where: { orderId: opts.orderId, points: { gt: 0 } },
+      select: { id: true },
+    });
+    if (duplicate) {
+      await db.customer.update({
+        where: { id: opts.customerId },
+        data: { loyaltyPoints: { decrement: points } },
+      });
+      return 0;
+    }
+    throw error;
+  }
+
   return points;
 }

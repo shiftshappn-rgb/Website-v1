@@ -3,6 +3,7 @@ import type { Route } from "./+types/api-checkout-payment";
 import { tryDb } from "~/db.server";
 import {
   buildCheckoutQuote,
+  creditGiftCardAtomic,
   incrementDiscountUsageAtomic,
   redeemGiftCardAtomic,
 } from "~/lib/checkout-pricing.server";
@@ -328,39 +329,115 @@ export async function action({ request }: Route.ActionArgs) {
 
     const orderNumber = generateOrderNumber();
 
-    const { order, alreadyExisted } = await recordPaidOrder(db, {
-      orderNumber,
-      email: orderEmail,
-      customerId,
-      subtotal: quote.subtotal,
-      shipping: quote.shippingCost,
-      tax: quote.tax,
-      total: quote.total,
-      discountAmount: quote.discountAmount,
-      giftCardAmount: quote.giftCardAmount,
-      promoCode: quote.promoCode,
-      giftCardCode: quote.giftCardCode,
-      idempotencyKey,
-      stripePaymentIntentId: quote.total > 0 ? paymentIntentId : null,
-      shippingAddress: addresses.shippingAddress,
-      billingAddress: addresses.billingAddress,
-      deliveryLocationId: quote.deliveryLocationId ?? phase2.deliveryLocationId,
-      deliveryTimeSlotId: quote.deliveryTimeSlotId ?? phase2.deliveryTimeSlotId,
-      shippingMethod: quote.shippingMethod,
-      shippingCost: quote.shippingCost,
-      items: quote.lines.map((item) => ({
-        kind: item.kind,
-        variantId: item.variantId,
-        quantity: item.quantity,
-        price: item.price,
-        productName: item.productName || "Gift Card",
-        variantLabel: item.variantLabel || "",
-      })),
-    });
+    // Debit gift card / promo before creating the order so a failed redeem
+    // cannot leave a fulfilled order with an unpaid gift-card discount.
+    let giftCardDebited = false;
+    let promoIncremented = false;
+    if (quote.giftCardCode && quote.giftCardAmount > 0) {
+      const redeemed = await redeemGiftCardAtomic(
+        db,
+        quote.giftCardCode,
+        quote.giftCardAmount
+      );
+      if (!redeemed) {
+        return json(
+          {
+            error:
+              "That gift card could not be applied. Check the balance and try again.",
+          },
+          409
+        );
+      }
+      giftCardDebited = true;
+    }
+
+    if (quote.promoCode) {
+      const incremented = await incrementDiscountUsageAtomic(db, quote.promoCode);
+      if (!incremented) {
+        if (giftCardDebited && quote.giftCardCode) {
+          await creditGiftCardAtomic(
+            db,
+            quote.giftCardCode,
+            quote.giftCardAmount
+          );
+        }
+        return json(
+          { error: "That promo code is no longer available." },
+          409
+        );
+      }
+      promoIncremented = true;
+    }
+
+    let order;
+    let alreadyExisted = false;
+    try {
+      const recorded = await recordPaidOrder(db, {
+        orderNumber,
+        email: orderEmail,
+        customerId,
+        subtotal: quote.subtotal,
+        shipping: quote.shippingCost,
+        tax: quote.tax,
+        total: quote.total,
+        discountAmount: quote.discountAmount,
+        giftCardAmount: quote.giftCardAmount,
+        promoCode: quote.promoCode,
+        giftCardCode: quote.giftCardCode,
+        idempotencyKey,
+        stripePaymentIntentId: quote.total > 0 ? paymentIntentId : null,
+        shippingAddress: addresses.shippingAddress,
+        billingAddress: addresses.billingAddress,
+        deliveryLocationId: quote.deliveryLocationId ?? phase2.deliveryLocationId,
+        deliveryTimeSlotId: quote.deliveryTimeSlotId ?? phase2.deliveryTimeSlotId,
+        shippingMethod: quote.shippingMethod,
+        shippingCost: quote.shippingCost,
+        items: quote.lines.map((item) => ({
+          kind: item.kind,
+          variantId: item.variantId,
+          quantity: item.quantity,
+          price: item.price,
+          productName: item.productName || "Gift Card",
+          variantLabel: item.variantLabel || "",
+        })),
+      });
+      order = recorded.order;
+      alreadyExisted = recorded.alreadyExisted;
+    } catch (error) {
+      if (giftCardDebited && quote.giftCardCode) {
+        try {
+          await creditGiftCardAtomic(
+            db,
+            quote.giftCardCode,
+            quote.giftCardAmount
+          );
+        } catch (creditError) {
+          console.error("[checkout] Gift card credit-back failed:", creditError);
+        }
+      }
+      // Promo usage is not rolled back (idempotent-ish); log for ops.
+      if (promoIncremented) {
+        console.error("[checkout] Promo usage kept after order failure", {
+          code: quote.promoCode,
+        });
+      }
+      throw error;
+    }
+
+    // Duplicate place-order (idempotency): undo this attempt's debit.
+    if (alreadyExisted && giftCardDebited && quote.giftCardCode) {
+      try {
+        await creditGiftCardAtomic(
+          db,
+          quote.giftCardCode,
+          quote.giftCardAmount
+        );
+      } catch (creditError) {
+        console.error("[checkout] Gift card credit-back on duplicate failed:", creditError);
+      }
+    }
 
     if (!alreadyExisted) {
-      // Points are independent of redeem/email follow-up so a Neon/HTTP failure
-      // after order create still credits the matching account.
       if (customerId) {
         try {
           if (!order.customerId) {
@@ -381,30 +458,6 @@ export async function action({ request }: Route.ActionArgs) {
       }
 
       try {
-        if (quote.giftCardCode && quote.giftCardAmount > 0) {
-          const redeemed = await redeemGiftCardAtomic(
-            db,
-            quote.giftCardCode,
-            quote.giftCardAmount
-          );
-          if (!redeemed) {
-            console.error("[checkout] Gift card redeem failed after payment", {
-              order: order.orderNumber,
-              code: quote.giftCardCode,
-            });
-          }
-        }
-
-        if (quote.promoCode) {
-          const incremented = await incrementDiscountUsageAtomic(db, quote.promoCode);
-          if (!incremented) {
-            console.error("[checkout] Promo usage increment failed", {
-              order: order.orderNumber,
-              code: quote.promoCode,
-            });
-          }
-        }
-
         const giftFromLabel = await resolveGiftCardFromLabel(
           db,
           orderEmail,
