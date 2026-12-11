@@ -393,8 +393,8 @@ function CheckoutForm() {
     setError(null);
     try {
       const result = await quoteCodes({
-        promo: appliedPromoCode || undefined,
-        giftCard: appliedGiftCardCode || undefined,
+        promo: appliedGiftCardCode ? undefined : appliedPromoCode || undefined,
+        giftCard: appliedPromoCode ? undefined : appliedGiftCardCode || undefined,
         redeemLoyalty: true,
       });
       if (!result.ok) {
@@ -409,14 +409,6 @@ function CheckoutForm() {
       setRedeemLoyalty(true);
       setLoyaltyPointsRedeemed(result.loyaltyPointsRedeemed ?? 0);
       setLoyaltyDiscountAmount(result.loyaltyDiscountAmount ?? 0);
-      if (result.giftCardCode) {
-        setGiftCardAmount(result.giftCardAmount ?? 0);
-        setAppliedGiftCardCode(result.giftCardCode);
-      }
-      if (result.promoCode) {
-        setDiscountAmount(result.discountAmount ?? 0);
-        setAppliedPromoCode(result.promoCode);
-      }
       setLoyaltyMessage(
         `Applied ${result.loyaltyPointsRedeemed ?? 0} pts (−${formatCurrency(result.loyaltyDiscountAmount ?? 0)})`
       );
@@ -433,13 +425,16 @@ function CheckoutForm() {
       setPromoMessage("Enter a promo code.");
       return;
     }
+    if (appliedGiftCardCode && giftCardAmount > 0) {
+      setPromoMessage("Remove the gift card before applying a promo code.");
+      return;
+    }
     setIsApplyingPromo(true);
     setPromoMessage(null);
     setError(null);
     try {
       const result = await quoteCodes({
         promo: code,
-        giftCard: appliedGiftCardCode || undefined,
         redeemLoyalty,
       });
       if (!result.ok) {
@@ -456,10 +451,9 @@ function CheckoutForm() {
       }
       setDiscountAmount(result.discountAmount ?? 0);
       setAppliedPromoCode(result.promoCode || code);
-      if (result.giftCardCode) {
-        setGiftCardAmount(result.giftCardAmount ?? 0);
-        setAppliedGiftCardCode(result.giftCardCode);
-      }
+      setGiftCardAmount(0);
+      setAppliedGiftCardCode("");
+      setGiftCardMessage(null);
       setLoyaltyPointsRedeemed(result.loyaltyPointsRedeemed ?? 0);
       setLoyaltyDiscountAmount(result.loyaltyDiscountAmount ?? 0);
       setPromoMessage(`Promo applied −${formatCurrency(result.discountAmount ?? 0)}`);
@@ -476,12 +470,15 @@ function CheckoutForm() {
       setGiftCardMessage("Enter a gift card code.");
       return;
     }
+    if (appliedPromoCode && discountAmount > 0) {
+      setGiftCardMessage("Remove the promo code before applying a gift card.");
+      return;
+    }
     setIsApplyingGiftCard(true);
     setGiftCardMessage(null);
     setError(null);
     try {
       const result = await quoteCodes({
-        promo: appliedPromoCode || undefined,
         giftCard: code,
         redeemLoyalty,
       });
@@ -501,10 +498,9 @@ function CheckoutForm() {
       }
       setGiftCardAmount(result.giftCardAmount ?? 0);
       setAppliedGiftCardCode(result.giftCardCode || code);
-      if (result.promoCode) {
-        setDiscountAmount(result.discountAmount ?? 0);
-        setAppliedPromoCode(result.promoCode);
-      }
+      setDiscountAmount(0);
+      setAppliedPromoCode("");
+      setPromoMessage(null);
       setLoyaltyPointsRedeemed(result.loyaltyPointsRedeemed ?? 0);
       setLoyaltyDiscountAmount(result.loyaltyDiscountAmount ?? 0);
       setGiftCardMessage(
@@ -801,6 +797,9 @@ function CheckoutForm() {
                 </h2>
               </div>
               <div className="px-6 py-5 space-y-4">
+                <p className="text-xs text-[#888]">
+                  Use a promo code or a gift card — not both on the same order.
+                </p>
                 <div className="space-y-2">
                   <div className="flex gap-2">
                     <ShadInput
