@@ -37,7 +37,10 @@ type Phase1 = {
   email?: string;
   customerId?: string;
   giftCardCode?: string;
+  giftCardAmount?: number;
+  giftCardBalance?: number;
   promoCode?: string;
+  discountAmount?: number;
   hasGiftCards?: boolean;
   hasProducts?: boolean;
   redeemLoyalty?: boolean;
@@ -173,10 +176,13 @@ export async function action({ request }: Route.ActionArgs) {
       : email,
   });
 
+  // Only honor codes that still have a positive applied amount in phase1.
+  const appliedGiftCardAmount = Number(phase1.giftCardAmount ?? 0);
+  const appliedDiscountAmount = Number(phase1.discountAmount ?? 0);
   const quoted = await buildCheckoutQuote(db, {
     cartItems,
-    promoCode: phase1.promoCode,
-    giftCardCode: phase1.giftCardCode,
+    promoCode: appliedDiscountAmount > 0 ? phase1.promoCode : undefined,
+    giftCardCode: appliedGiftCardAmount > 0 ? phase1.giftCardCode : undefined,
     redeemLoyalty: Boolean(phase1.redeemLoyalty) && Boolean(earlyCustomerId),
     customerId: earlyCustomerId,
     phase2: {

@@ -184,8 +184,9 @@ export async function action({ request }: Route.ActionArgs) {
         accountChoice: resolvedAccountChoice,
         email,
         customerId,
-        promoCode: quote.promoCode,
-        giftCardCode: quote.giftCardCode,
+        // Always send strings/zeros so the client can clear a prior session gift card/promo.
+        promoCode: quote.promoCode ?? "",
+        giftCardCode: quote.giftCardCode ?? "",
         discountAmount: quote.discountAmount,
         giftCardAmount: quote.giftCardAmount,
         giftCardBalance: quote.giftCardBalance,

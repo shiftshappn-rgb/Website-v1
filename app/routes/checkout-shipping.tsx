@@ -295,8 +295,11 @@ export default function CheckoutPhase2() {
       );
       formData.append("billingAddress", JSON.stringify(billingAddress));
       formData.append("cartItems", JSON.stringify(checkoutCartItems));
-      formData.append("promoCode", phase1?.promoCode ?? "");
-      formData.append("giftCardCode", phase1?.giftCardCode ?? "");
+      formData.append("promoCode", (phase1?.promoCode ?? "").trim());
+      formData.append(
+        "giftCardCode",
+        (phase1?.giftCardAmount ?? 0) > 0 ? (phase1?.giftCardCode ?? "").trim() : ""
+      );
       formData.append("email", phase1?.email ?? "");
       if (phase1?.redeemLoyalty) {
         formData.append("redeemLoyalty", "1");
@@ -313,9 +316,11 @@ export default function CheckoutPhase2() {
         phase2Data?: Parameters<typeof updatePhase2>[0] & {
           billingAddress?: typeof billingAddress;
         };
+        giftCardCode?: string;
         giftCardAmount?: number;
         giftCardBalance?: number;
         discountAmount?: number;
+        promoCode?: string;
         loyaltyPointsRedeemed?: number;
         loyaltyDiscountAmount?: number;
         redirectTo?: string;
@@ -339,14 +344,22 @@ export default function CheckoutPhase2() {
         typeof result.giftCardBalance === "number" ||
         typeof result.discountAmount === "number" ||
         typeof result.loyaltyPointsRedeemed === "number" ||
-        typeof result.loyaltyDiscountAmount === "number"
+        typeof result.loyaltyDiscountAmount === "number" ||
+        typeof result.giftCardCode === "string" ||
+        typeof result.promoCode === "string"
       ) {
         updatePhase1({
+          ...(typeof result.giftCardCode === "string"
+            ? { giftCardCode: result.giftCardCode }
+            : {}),
           ...(typeof result.giftCardAmount === "number"
             ? { giftCardAmount: result.giftCardAmount }
             : {}),
           ...(typeof result.giftCardBalance === "number"
             ? { giftCardBalance: result.giftCardBalance }
+            : {}),
+          ...(typeof result.promoCode === "string"
+            ? { promoCode: result.promoCode }
             : {}),
           ...(typeof result.discountAmount === "number"
             ? { discountAmount: result.discountAmount }
