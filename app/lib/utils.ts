@@ -174,18 +174,31 @@ export function ctaFromHex(hex?: string | null): {
   backgroundColor: string;
   color: string;
 } {
-  const fallback = "#111A22";
+  /** Brand navy — used when the swatch is too light/grey to read as an active button. */
+  const brand = "#1b2a4a";
   const raw = (hex ?? "").trim();
-  const withHash = raw.startsWith("#") ? raw : raw ? `#${raw}` : fallback;
+  const withHash = raw.startsWith("#") ? raw : raw ? `#${raw}` : brand;
   const digits = withHash.slice(1);
   const valid = /^[0-9a-fA-F]{6}$/.test(digits);
-  const backgroundColor = valid ? `#${digits}` : fallback;
-  const r = valid ? parseInt(digits.slice(0, 2), 16) : 17;
-  const g = valid ? parseInt(digits.slice(2, 4), 16) : 26;
-  const b = valid ? parseInt(digits.slice(4, 6), 16) : 34;
+  if (!valid) {
+    return { backgroundColor: brand, color: "#FFFFFF" };
+  }
+
+  const r = parseInt(digits.slice(0, 2), 16);
+  const g = parseInt(digits.slice(2, 4), 16);
+  const b = parseInt(digits.slice(4, 6), 16);
   const luminance = (r * 299 + g * 587 + b * 114) / 1000;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const saturation = max === 0 ? 0 : (max - min) / max;
+
+  // Pale / washed swatches look disabled as a CTA — use navy instead.
+  if (luminance > 150 || saturation < 0.18) {
+    return { backgroundColor: brand, color: "#FFFFFF" };
+  }
+
   return {
-    backgroundColor,
+    backgroundColor: `#${digits}`,
     color: luminance > 165 ? "#111A22" : "#FFFFFF",
   };
 }

@@ -6,7 +6,7 @@ import { cn, formatCurrency } from "~/lib/utils";
 import { Button } from "~/components/ui/shadcn-button";
 import { Input as ShadInput } from "~/components/ui/shadcn-input";
 import { tryDb } from "~/db.server";
-import { pointsForSubtotal } from "~/lib/loyalty";
+import { GIFT_CARD_NO_POINTS_MESSAGE, pointsForOrderEarn } from "~/lib/loyalty";
 import { getCustomer } from "~/lib/session.server";
 import type { LocationType } from "@prisma/client";
 import { CA_PROVINCES } from "~/lib/validation";
@@ -863,13 +863,35 @@ export default function CheckoutPhase2() {
                   : "$9.95"}
               </span>
             </div>
-            {pointsForSubtotal(phase1.subtotal ?? 0) > 0 ? (
-              <div className="flex justify-between text-[#1b2a4a]">
-                <span>Points you&apos;ll earn</span>
-                <span className="font-medium">
-                  +{pointsForSubtotal(phase1.subtotal ?? 0)} pts
-                </span>
-              </div>
+            {(() => {
+              const earnPts = pointsForOrderEarn({
+                subtotal: phase1.subtotal ?? 0,
+                discountAmount,
+                giftCardAmount,
+                loyaltyDiscountAmount: phase1.loyaltyDiscountAmount ?? 0,
+              });
+              if (earnPts > 0) {
+                return (
+                  <div className="flex justify-between text-[#1b2a4a]">
+                    <span>Points you&apos;ll earn</span>
+                    <span className="font-medium">+{earnPts} pts</span>
+                  </div>
+                );
+              }
+              if (giftCardAmount > 0) {
+                return (
+                  <div className="flex justify-between text-[#888]">
+                    <span>Points you&apos;ll earn</span>
+                    <span>0 pts</span>
+                  </div>
+                );
+              }
+              return null;
+            })()}
+            {giftCardAmount > 0 ? (
+              <p className="text-xs text-[#888]" role="status">
+                {GIFT_CARD_NO_POINTS_MESSAGE}
+              </p>
             ) : null}
             {selectedLocation && (
               <div className="pt-2 border-t border-[#f0ece6]">

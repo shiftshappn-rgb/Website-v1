@@ -6,7 +6,7 @@ import { GoogleSignInButton } from "~/components/auth/GoogleSignInButton";
 import { OrderLineGroups } from "~/components/storefront/OrderLineGroups";
 import { buildMeta } from "~/lib/seo";
 import { useCheckout } from "~/lib/checkout-context";
-import { useCart } from "~/lib/cart";
+import { restoreCartAfterPersistHydration, useCart } from "~/lib/cart";
 import { formatCurrency, cn } from "~/lib/utils";
 import { useEffect, useState } from "react";
 import { Link, useFetcher, useNavigate, useLoaderData, useRouteLoaderData } from "react-router";
@@ -16,7 +16,8 @@ import { Badge } from "~/components/ui/shadcn-badge";
 import {
   maxRedeemablePoints,
   MIN_REDEEM_POINTS,
-  pointsForSubtotal,
+  GIFT_CARD_NO_POINTS_MESSAGE,
+  pointsForOrderEarn,
   pointsToCad,
   redeemProgress,
 } from "~/lib/loyalty";
@@ -99,6 +100,12 @@ function OrderSummary({
   discountCode: string;
   giftCardCode: string;
 }) {
+  const earnPoints = pointsForOrderEarn({
+    subtotal,
+    discountAmount,
+    giftCardAmount,
+    loyaltyDiscountAmount,
+  });
   const summaryItems = items.map((item) => ({
     productName: item.productName,
     variantLabel: item.variantLabel,
@@ -168,11 +175,21 @@ function OrderSummary({
             <span>—</span>
           </div>
         )}
-        {pointsForSubtotal(subtotal) > 0 ? (
+        {earnPoints > 0 ? (
           <div className="flex justify-between text-[#1b2a4a]">
             <span>Points you&apos;ll earn</span>
-            <span className="font-medium">+{pointsForSubtotal(subtotal)} pts</span>
+            <span className="font-medium">+{earnPoints} pts</span>
           </div>
+        ) : giftCardAmount > 0 ? (
+          <div className="flex justify-between text-[#888]">
+            <span>Points you&apos;ll earn</span>
+            <span>0 pts</span>
+          </div>
+        ) : null}
+        {giftCardAmount > 0 ? (
+          <p className="text-xs text-[#888]" role="status">
+            {GIFT_CARD_NO_POINTS_MESSAGE}
+          </p>
         ) : null}
         <div className="flex justify-between font-bold text-[#1b2a4a] text-base border-t border-[#e5e0d8] pt-3 mt-1">
           <span>Estimated Total</span>
@@ -195,14 +212,21 @@ function CheckoutForm() {
     | undefined;
   const taxRatePercent = checkoutLayout?.taxRatePercent ?? DEFAULT_TAX_RATE_PERCENT;
   const { items: cartItems } = useCart();
-  const { updatePhase1, setCartItems, nextPhase } = useCheckout();
+  const { formData, updatePhase1, setCartItems, nextPhase } = useCheckout();
   const navigate = useNavigate();
   const logout = useFetcher();
   const [isHydrated, setIsHydrated] = useState(false);
   const isLoggedIn = !!loggedInCustomer;
-  useEffect(() => setIsHydrated(true), []);
+  useEffect(() => {
+    restoreCartAfterPersistHydration();
+    setIsHydrated(true);
+  }, []);
 
-  const typedCartItems = (isHydrated ? cartItems : []).map((item) => ({
+  // Prefer live cart; fall back to in-progress checkout copy if the store was wiped.
+  const sourceCartItems =
+    cartItems.length > 0 ? cartItems : formData.cartItems ?? [];
+
+  const typedCartItems = (isHydrated ? sourceCartItems : []).map((item) => ({
     variantId: item.variantId,
     productId: item.productId,
     productName: item.productName,
@@ -455,7 +479,7 @@ function CheckoutForm() {
       setLoyaltyPointsRedeemed(result.loyaltyPointsRedeemed ?? 0);
       setLoyaltyDiscountAmount(result.loyaltyDiscountAmount ?? 0);
       setGiftCardMessage(
-        `Gift card ${result.giftCardCode || code} applied −${formatCurrency(result.giftCardAmount ?? 0)}`
+        `Gift card ${result.giftCardCode || code} applied −${formatCurrency(result.giftCardAmount ?? 0)}. ${GIFT_CARD_NO_POINTS_MESSAGE}`
       );
     } catch {
       setGiftCardMessage("Unable to apply gift card. Try again.");

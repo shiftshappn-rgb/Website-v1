@@ -20,7 +20,7 @@ import {
   taxLabel,
 } from "~/lib/tax";
 import { loadTaxRatePercent } from "~/lib/tax.server";
-import { pointsForSubtotal } from "~/lib/loyalty";
+import { GIFT_CARD_NO_POINTS_MESSAGE, pointsForOrderEarn } from "~/lib/loyalty";
 import { cn, formatCurrency } from "~/lib/utils";
 
 type Phase1 = {
@@ -353,10 +353,21 @@ export default function CheckoutPhase3() {
         credentials: "include",
       });
 
-      if (response.redirected) {
+      // Only clear the cart after a confirmed success redirect — never on
+      // intermediate CDN/auth redirects or abandoned payment returns.
+      if (
+        response.redirected &&
+        /\/checkout\/success(?:\?|$)/.test(response.url)
+      ) {
         clearCart();
         clear();
         window.location.href = response.url;
+        return;
+      }
+
+      if (response.redirected) {
+        setError("Checkout could not finish. Your cart is still saved — try again.");
+        setIsPlacing(false);
         return;
       }
 
@@ -719,11 +730,30 @@ export default function CheckoutPhase3() {
             ) : (
               <TotalsRow label="Inclusive of tax" value="—" />
             )}
-            {pointsForSubtotal(totals.subtotal) > 0 ? (
-              <TotalsRow
-                label="Points you'll earn"
-                value={`+${pointsForSubtotal(totals.subtotal)} pts`}
-              />
+            {(() => {
+              const earnPts = pointsForOrderEarn({
+                subtotal: totals.subtotal,
+                discountAmount: totals.discountAmount,
+                giftCardAmount: totals.giftCardAmount,
+                loyaltyDiscountAmount: totals.loyaltyDiscountAmount,
+              });
+              if (earnPts > 0) {
+                return (
+                  <TotalsRow
+                    label="Points you'll earn"
+                    value={`+${earnPts} pts`}
+                  />
+                );
+              }
+              if (totals.giftCardAmount > 0) {
+                return <TotalsRow label="Points you'll earn" value="0 pts" />;
+              }
+              return null;
+            })()}
+            {totals.giftCardAmount > 0 ? (
+              <p className="text-xs text-[#888]" role="status">
+                {GIFT_CARD_NO_POINTS_MESSAGE}
+              </p>
             ) : null}
             <div className="border-t border-[#e5e0d8] pt-3">
               <TotalsRow label="Total" value={formatCurrency(totals.total)} bold />

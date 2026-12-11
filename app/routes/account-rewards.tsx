@@ -87,8 +87,9 @@ export default function AccountRewards({ loaderData }: Route.ComponentProps) {
       <h1 className="font-serif text-3xl text-navy">Rewards</h1>
       <p className="mt-3 text-4xl font-medium text-navy">{loaderData.points} pts</p>
       <p className="mt-2 text-sm text-charcoal/60">
-        Earn 1 point per dollar on paid orders. {POINTS_PER_CAD} points = $1 CAD —
-        redeem at checkout once you hit {MIN_REDEEM_POINTS} points.
+        Earn 1 point per dollar on paid orders (gift card credit does not earn
+        points). {POINTS_PER_CAD} points = $1 CAD — redeem at checkout once you hit{" "}
+        {MIN_REDEEM_POINTS} points.
       </p>
 
       <div className="mt-8 space-y-3">

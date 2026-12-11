@@ -1,5 +1,5 @@
 import type { PrismaClient } from "@prisma/client";
-import { pointsForSubtotal } from "~/lib/loyalty";
+import { pointsForOrderEarn } from "~/lib/loyalty";
 import { normalizeEmail } from "~/lib/validation";
 
 export {
@@ -7,6 +7,7 @@ export {
   maxRedeemablePoints,
   MIN_REDEEM_POINTS,
   POINTS_PER_CAD,
+  pointsForOrderEarn,
   pointsForSubtotal,
   pointsToCad,
   redeemProgress,
@@ -56,9 +57,17 @@ export async function awardOrderLoyaltyPoints(
     orderId: string;
     orderNumber: string;
     subtotal: number;
+    discountAmount?: number;
+    giftCardAmount?: number;
+    loyaltyDiscountAmount?: number;
   }
 ): Promise<number> {
-  const points = pointsForSubtotal(opts.subtotal);
+  const points = pointsForOrderEarn({
+    subtotal: opts.subtotal,
+    discountAmount: opts.discountAmount,
+    giftCardAmount: opts.giftCardAmount,
+    loyaltyDiscountAmount: opts.loyaltyDiscountAmount,
+  });
   if (points <= 0) return 0;
 
   const alreadyAwarded = await db.loyaltyLedger.findFirst({

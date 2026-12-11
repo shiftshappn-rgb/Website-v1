@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { Gift, X, Minus, Plus } from "lucide-react";
 import { Link } from "react-router";
-import { useCart, type CartItem } from "~/lib/cart";
+import {
+  restoreCartAfterPersistHydration,
+  restoreCartFromCheckoutSession,
+  useCart,
+  type CartItem,
+} from "~/lib/cart";
 import { cloudinaryImageUrl } from "~/lib/cloudinary";
 import { parseBundleProductName } from "~/lib/order-line-groups";
 import { cn, formatCurrency } from "~/lib/utils";
@@ -108,11 +113,18 @@ function buildCartRows(items: CartItem[]): CartRow[] {
 
 export function CartDrawer({ cloudName = null }: { cloudName?: string | null }) {
   const [isHydrated, setIsHydrated] = useState(false);
-  useEffect(() => setIsHydrated(true), []);
+  useEffect(() => {
+    restoreCartAfterPersistHydration();
+    setIsHydrated(true);
+  }, []);
 
   const cartState = useCart();
   const items = isHydrated ? cartState.items : [];
   const isOpen = isHydrated ? cartState.isOpen : false;
+
+  useEffect(() => {
+    if (isOpen) restoreCartFromCheckoutSession();
+  }, [isOpen]);
 
   const {
     closeCart,
@@ -163,13 +175,9 @@ export function CartDrawer({ cloudName = null }: { cloudName?: string | null }) 
           {items.length === 0 ? (
             <div className="flex flex-col items-center py-12 text-center">
               <p className="text-charcoal/60">Your cart is empty</p>
-              <Link
-                to="/shop"
-                onClick={closeCart}
-                className="mt-4 text-sm font-medium text-navy underline-offset-2 hover:underline"
-              >
-                Add more items
-              </Link>
+              <p className="mt-2 text-sm text-charcoal/45">
+                Browse the shop to add scrubs, sets, or gift cards.
+              </p>
             </div>
           ) : (
             rows.map((row) => {
@@ -327,11 +335,11 @@ export function CartDrawer({ cloudName = null }: { cloudName?: string | null }) 
             })
           )}
           {items.length > 0 ? (
-            <div className="pt-2">
+            <div className="border-t border-charcoal/10 pt-4">
               <Link
                 to="/shop"
                 onClick={closeCart}
-                className="text-sm font-medium text-navy underline-offset-2 hover:underline"
+                className="inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-charcoal/20 px-4 py-2.5 text-sm font-medium text-navy transition-colors hover:bg-stone/60"
               >
                 Add more items
               </Link>
@@ -339,18 +347,18 @@ export function CartDrawer({ cloudName = null }: { cloudName?: string | null }) 
           ) : null}
         </div>
 
-        {items.length > 0 && (
-          <div className="space-y-4 border-t border-charcoal/10 p-6">
-            <div className="flex justify-between text-sm">
-              <span className="text-charcoal/70">Subtotal</span>
-              <span className="font-medium">{formatCurrency(subtotal())}</span>
-            </div>
-            <p className="text-xs text-charcoal/50">
-              {isGiftCardsOnly()
-                ? "Digital delivery — codes emailed after checkout"
-                : "Shipping and taxes calculated at checkout"}
-            </p>
-            <div className="space-y-3">
+        <div className="space-y-3 border-t border-charcoal/10 p-6">
+          {items.length > 0 ? (
+            <>
+              <div className="flex justify-between text-sm">
+                <span className="text-charcoal/70">Subtotal</span>
+                <span className="font-medium">{formatCurrency(subtotal())}</span>
+              </div>
+              <p className="text-xs text-charcoal/50">
+                {isGiftCardsOnly()
+                  ? "Digital delivery — codes emailed after checkout"
+                  : "Shipping and taxes calculated at checkout"}
+              </p>
               <Link
                 to="/checkout"
                 className="inline-flex w-full items-center justify-center rounded-lg bg-terracotta px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-terracotta/90"
@@ -358,9 +366,17 @@ export function CartDrawer({ cloudName = null }: { cloudName?: string | null }) 
               >
                 Proceed to checkout
               </Link>
-            </div>
-          </div>
-        )}
+            </>
+          ) : (
+            <Link
+              to="/shop"
+              className="inline-flex w-full items-center justify-center rounded-lg bg-navy px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-navy/90"
+              onClick={closeCart}
+            >
+              Add items
+            </Link>
+          )}
+        </div>
       </div>
     </div>
   );

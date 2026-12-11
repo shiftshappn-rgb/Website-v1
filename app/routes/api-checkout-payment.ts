@@ -546,6 +546,9 @@ export async function action({ request }: Route.ActionArgs) {
             orderId: order.id,
             orderNumber: order.orderNumber,
             subtotal: quote.subtotal,
+            discountAmount: quote.discountAmount,
+            giftCardAmount: quote.giftCardAmount,
+            loyaltyDiscountAmount: quote.loyaltyDiscountAmount,
           });
         } catch (error) {
           console.error("[checkout] Loyalty award failed:", error);
