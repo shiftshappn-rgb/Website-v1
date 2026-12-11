@@ -9,13 +9,13 @@ import {
   resolveDiscountCode,
   resolveGiftCard,
 } from "~/lib/commerce.server";
+import { allocatePrices, piecePrices } from "~/lib/sets";
 import { computeTaxAmount } from "~/lib/tax";
 import { loadTaxRatePercent } from "~/lib/tax.server";
 import { getVariantPrice } from "~/lib/utils";
 import {
   MAX_GIFT_CARD_AMOUNT,
   MIN_GIFT_CARD_AMOUNT,
-  parseMoney,
 } from "~/lib/validation";
 
 type Db = PrismaClient;
@@ -93,6 +93,102 @@ export function computeShippingCost(input: {
   return STANDARD_SHIPPING_CAD;
 }
 
+/**
+ * Reprice pack/set groups from catalog + server discount config.
+ * Never trust client line prices for grouped items (undercharge vector).
+ */
+async function applyServerGroupPricing(
+  db: Db,
+  lines: CheckoutQuoteLine[]
+): Promise<CheckoutQuoteLine[]> {
+  const next = lines.map((line) => ({ ...line }));
+
+  const packGroups = new Map<string, number[]>();
+  const setOnlyGroups = new Map<string, number[]>();
+  next.forEach((line, index) => {
+    if (line.kind !== "product" || !line.variantId) return;
+    if (line.packGroupId) {
+      const idxs = packGroups.get(line.packGroupId) ?? [];
+      idxs.push(index);
+      packGroups.set(line.packGroupId, idxs);
+      return;
+    }
+    if (line.setGroupId) {
+      const idxs = setOnlyGroups.get(line.setGroupId) ?? [];
+      idxs.push(index);
+      setOnlyGroups.set(line.setGroupId, idxs);
+    }
+  });
+
+  for (const [groupId, idxs] of packGroups) {
+    const slug = groupId.split(":")[0]?.trim();
+    if (!slug) continue;
+    const pack = await db.pack.findFirst({
+      where: { slug, status: "active" },
+      select: { discountType: true, discountValue: true },
+    });
+    if (!pack) continue;
+
+    const claimedIds = groupId.split(":").slice(1).filter(Boolean);
+    const lineVariantIds = idxs.map((i) => next[i]!.variantId!);
+    if (
+      claimedIds.length !== lineVariantIds.length ||
+      [...claimedIds].sort().join("|") !== [...lineVariantIds].sort().join("|")
+    ) {
+      continue;
+    }
+
+    const orderedIdxs = claimedIds.map((id) =>
+      idxs.find((i) => next[i]!.variantId === id)
+    );
+    if (orderedIdxs.some((i) => i == null)) continue;
+
+    const parts = orderedIdxs.map((i) => next[i!]!.price);
+    const priced = allocatePrices(
+      parts,
+      pack.discountType,
+      Number(pack.discountValue)
+    );
+    orderedIdxs.forEach((i, shareIndex) => {
+      next[i!]!.price = priced.shares[shareIndex] ?? next[i!]!.price;
+    });
+  }
+
+  for (const [groupId, idxs] of setOnlyGroups) {
+    if (idxs.length !== 2) continue;
+    const slug = groupId.split(":")[0]?.trim();
+    if (!slug) continue;
+    const bundle = await db.bundle.findUnique({
+      where: { slug },
+      select: {
+        discountType: true,
+        discountValue: true,
+        products: { select: { productId: true, role: true } },
+      },
+    });
+    if (!bundle) continue;
+
+    const topProductId = bundle.products.find((p) => p.role === "top")?.productId;
+    const pantsProductId = bundle.products.find((p) => p.role === "pants")?.productId;
+    if (!topProductId || !pantsProductId) continue;
+
+    const topIdx = idxs.find((i) => next[i]!.productId === topProductId);
+    const pantsIdx = idxs.find((i) => next[i]!.productId === pantsProductId);
+    if (topIdx == null || pantsIdx == null) continue;
+
+    const priced = piecePrices(
+      next[topIdx]!.price,
+      next[pantsIdx]!.price,
+      bundle.discountType,
+      Number(bundle.discountValue)
+    );
+    next[topIdx]!.price = priced.top;
+    next[pantsIdx]!.price = priced.pants;
+  }
+
+  return next;
+}
+
 export async function repriceCart(
   db: Db,
   rawItems: unknown
@@ -110,10 +206,41 @@ export async function repriceCart(
     requested.set(item.variantId, (requested.get(item.variantId) ?? 0) + item.quantity);
   }
 
+  const productItems = items.filter(
+    (item) => item.kind !== "gift_card" && item.productId !== "gift-card"
+  );
+  const variantIds = [...new Set(productItems.map((item) => item.variantId))];
+  const variants =
+    variantIds.length > 0
+      ? await db.productVariant.findMany({
+          where: { id: { in: variantIds } },
+          include: { product: true },
+        })
+      : [];
+  const variantsById = new Map(variants.map((variant) => [variant.id, variant]));
+
+  const archivedProductIds = [
+    ...new Set(
+      variants
+        .filter((variant) => variant.product.status === "archived")
+        .map((variant) => variant.productId)
+    ),
+  ];
+  const inSetProductIds =
+    archivedProductIds.length > 0
+      ? new Set(
+          (
+            await db.bundleProduct.findMany({
+              where: { productId: { in: archivedProductIds } },
+              select: { productId: true },
+            })
+          ).map((row) => row.productId)
+        )
+      : new Set<string>();
+
   const lines: CheckoutQuoteLine[] = [];
   let hasGiftCards = false;
   let hasProducts = false;
-  const buyingGiftCard = items.some((i) => i.kind === "gift_card");
 
   for (const item of items) {
     const isGiftCard =
@@ -144,18 +271,8 @@ export async function repriceCart(
     }
 
     hasProducts = true;
-    const variant = await db.productVariant.findUnique({
-      where: { id: item.variantId },
-      include: { product: true },
-    });
-
-    const inSet =
-      variant?.product.status === "archived"
-        ? await db.bundleProduct.findFirst({
-            where: { productId: variant.productId },
-            select: { productId: true },
-          })
-        : null;
+    const variant = variantsById.get(item.variantId);
+    const inSet = variant ? inSetProductIds.has(variant.productId) : false;
 
     if (!variant || (variant.product.status !== "active" && !inSet)) {
       return { ok: false, error: `Product unavailable: ${item.productName}` };
@@ -170,17 +287,11 @@ export async function repriceCart(
     }
 
     const isGrouped = Boolean(item.packGroupId || item.setGroupId);
+    // Always start from catalog; group discounts applied server-side below.
     const catalogPrice = getVariantPrice(
       Number(variant.product.basePrice),
       variant.priceOverride != null ? Number(variant.priceOverride) : null
     );
-    // Preserve allocated set/pack share when it is a finite non-negative client share
-    // that does not exceed catalog (prevents inflating; under-share is intentional discount).
-    const clientShare = parseMoney(item.price);
-    const finalPrice =
-      isGrouped && clientShare != null && clientShare >= 0 && clientShare <= catalogPrice
-        ? clientShare
-        : catalogPrice;
 
     lines.push({
       kind: "product",
@@ -191,17 +302,14 @@ export async function repriceCart(
         ? item.variantLabel
         : `${variant.colorName} / ${variant.size}`,
       quantity: item.quantity,
-      price: finalPrice,
+      price: catalogPrice,
       setGroupId: item.setGroupId,
       packGroupId: item.packGroupId,
     });
   }
 
-  if (buyingGiftCard && items.some((i) => i.kind !== "gift_card" && false)) {
-    // placeholder kept for clarity; GC-with-GC blocked below via gift redemption
-  }
-
-  return { ok: true, lines, hasProducts, hasGiftCards };
+  const pricedLines = await applyServerGroupPricing(db, lines);
+  return { ok: true, lines: pricedLines, hasProducts, hasGiftCards };
 }
 
 export async function resolveShipping(
@@ -488,49 +596,84 @@ export async function buildCheckoutQuote(
   };
 }
 
+/**
+ * Single-statement conditional debit (Neon HTTP-safe; no Prisma updateMany txn).
+ */
 export async function redeemGiftCardAtomic(
   db: Db,
   code: string,
   amount: number
 ): Promise<boolean> {
   if (amount <= 0) return true;
-  // Avoid updateMany — Prisma wraps it in a txn that Neon HTTP rejects.
-  const card = await db.giftCard.findFirst({
-    where: {
-      code,
-      status: "active",
-      balance: { gte: amount },
-    },
-  });
-  if (!card) return false;
-  const balance = Number(card.balance);
-  const nextBalance = roundMoney(balance - amount);
-  await db.giftCard.update({
-    where: { id: card.id },
-    data: {
-      balance: nextBalance,
-      // Fully spent codes cannot be reused.
-      ...(nextBalance <= 0 ? { status: "disabled" as const } : {}),
-    },
-  });
-  return true;
+  const normalized = code.trim().toUpperCase();
+  const debit = roundMoney(amount);
+  const rows = await db.$executeRaw`
+    UPDATE "GiftCard"
+    SET
+      balance = balance - ${debit},
+      status = CASE
+        WHEN balance - ${debit} <= 0 THEN CAST('disabled' AS "GiftCardStatus")
+        ELSE status
+      END,
+      "updatedAt" = NOW()
+    WHERE code = ${normalized}
+      AND status = CAST('active' AS "GiftCardStatus")
+      AND balance >= ${debit}
+  `;
+  return rows === 1;
+}
+
+/** Reverse a successful redeem if order creation fails after debit. */
+export async function creditGiftCardAtomic(
+  db: Db,
+  code: string,
+  amount: number
+): Promise<void> {
+  if (amount <= 0) return;
+  const normalized = code.trim().toUpperCase();
+  const credit = roundMoney(amount);
+  await db.$executeRaw`
+    UPDATE "GiftCard"
+    SET
+      balance = balance + ${credit},
+      status = CAST('active' AS "GiftCardStatus"),
+      "updatedAt" = NOW()
+    WHERE code = ${normalized}
+  `;
 }
 
 export async function incrementDiscountUsageAtomic(
   db: Db,
   code: string
 ): Promise<boolean> {
-  // Avoid updateMany — Prisma wraps it in a txn that Neon HTTP rejects.
-  const promo = await db.discountCode.findUnique({ where: { code } });
-  if (!promo || !promo.isActive) return false;
-  if (promo.usageLimit != null && promo.usedCount >= promo.usageLimit) {
-    return false;
-  }
-  await db.discountCode.update({
-    where: { id: promo.id },
-    data: { usedCount: { increment: 1 } },
-  });
-  return true;
+  const normalized = code.trim().toUpperCase();
+  const rows = await db.$executeRaw`
+    UPDATE "DiscountCode"
+    SET "usedCount" = "usedCount" + 1
+    WHERE code = ${normalized}
+      AND "isActive" = true
+      AND ("usageLimit" IS NULL OR "usedCount" < "usageLimit")
+  `;
+  return rows === 1;
+}
+
+type SqlClient = Pick<PrismaClient, "$executeRaw">;
+
+/** Conditional stock decrement — refuses oversell in one statement. */
+export async function reserveVariantStockAtomic(
+  db: SqlClient,
+  variantId: string,
+  quantity: number
+): Promise<boolean> {
+  if (quantity <= 0) return false;
+  const rows = await db.$executeRaw`
+    UPDATE "ProductVariant"
+    SET "inventoryQty" = "inventoryQty" - ${quantity},
+        "updatedAt" = NOW()
+    WHERE id = ${variantId}
+      AND "inventoryQty" >= ${quantity}
+  `;
+  return rows === 1;
 }
 
 export type { SanitizedCartItem };

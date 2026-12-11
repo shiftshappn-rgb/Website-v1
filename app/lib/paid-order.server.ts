@@ -1,6 +1,7 @@
 import { randomInt } from "node:crypto";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { runWithDbTransaction } from "~/db.server";
+import { reserveVariantStockAtomic } from "~/lib/checkout-pricing.server";
 import { sendOrderConfirmationEmail } from "~/lib/email.server";
 import { resolveReviewTargetsFromOrder } from "~/lib/review-targets.server";
 import { groupOrderLines } from "~/lib/order-line-groups";
@@ -138,20 +139,16 @@ export async function recordPaidOrder(db: Db, input: RecordPaidOrderInput) {
 
       for (const item of input.items) {
         if (item.kind !== "product" || !blankToNull(item.variantId)) continue;
-        // Avoid updateMany — Prisma wraps it in a txn that Neon HTTP rejects.
-        const variant = await tx.productVariant.findUnique({
-          where: { id: item.variantId! },
-          select: { id: true, inventoryQty: true },
-        });
-        if (!variant || variant.inventoryQty < item.quantity) {
+        const reserved = await reserveVariantStockAtomic(
+          tx,
+          item.variantId!,
+          item.quantity
+        );
+        if (!reserved) {
           throw new Error(
             `Insufficient stock while reserving ${item.productName}.`
           );
         }
-        await tx.productVariant.update({
-          where: { id: variant.id },
-          data: { inventoryQty: { decrement: item.quantity } },
-        });
       }
 
       return tx.order.findUniqueOrThrow({
@@ -202,17 +199,14 @@ export async function applyOrderRefundSideEffects(
   db: Db,
   orderId: string
 ): Promise<boolean> {
-  // Avoid updateMany — Prisma wraps it in a txn that Neon HTTP rejects.
-  const existing = await db.order.findUnique({
-    where: { id: orderId },
-    select: { id: true, status: true },
-  });
-  if (!existing || existing.status === "refunded") return false;
-
-  await db.order.update({
-    where: { id: orderId },
-    data: { status: "refunded" },
-  });
+  // Conditional status flip — safe under Neon HTTP (no updateMany txn).
+  const claimed = await db.$executeRaw`
+    UPDATE "Order"
+    SET status = CAST('refunded' AS "OrderStatus")
+    WHERE id = ${orderId}
+      AND status <> CAST('refunded' AS "OrderStatus")
+  `;
+  if (claimed !== 1) return false;
 
   const order = await db.order.findUnique({
     where: { id: orderId },

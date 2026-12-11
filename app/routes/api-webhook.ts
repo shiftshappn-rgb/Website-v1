@@ -2,6 +2,10 @@ import { data } from "react-router";
 import type Stripe from "stripe";
 import type { Route } from "./+types/api-webhook";
 import { tryDb } from "~/db.server";
+import {
+  incrementDiscountUsageAtomic,
+  redeemGiftCardAtomic,
+} from "~/lib/checkout-pricing.server";
 import { generateGiftCardCode } from "~/lib/commerce.server";
 import { sendGiftCardEmail } from "~/lib/email.server";
 import { resolveGiftCardFromLabel } from "~/lib/gift-card.server";
@@ -231,32 +235,13 @@ async function handleCheckoutCompleted(
 
   const discountCode = metadata.discountCode?.trim();
   if (discountCode) {
-    const promo = await db.discountCode.findUnique({
-      where: { code: discountCode },
-      select: { id: true },
-    });
-    if (promo) {
-      await db.discountCode.update({
-        where: { id: promo.id },
-        data: { usedCount: { increment: 1 } },
-      });
-    }
+    await incrementDiscountUsageAtomic(db, discountCode);
   }
 
   const giftCardCode = metadata.giftCardCode?.trim();
   const giftCardAmount = parseFloat(metadata.giftCardAmount ?? "0");
   if (giftCardCode && giftCardAmount > 0) {
-    const card = await db.giftCard.findUnique({ where: { code: giftCardCode } });
-    if (card) {
-      const nextBalance = Math.max(0, Number(card.balance) - giftCardAmount);
-      await db.giftCard.update({
-        where: { id: card.id },
-        data: {
-          balance: nextBalance,
-          ...(nextBalance <= 0 ? { status: "disabled" as const } : {}),
-        },
-      });
-    }
+    await redeemGiftCardAtomic(db, giftCardCode, giftCardAmount);
   }
 
   // Earn points when the order email matches an account (idempotent vs checkout API).
