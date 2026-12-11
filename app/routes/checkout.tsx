@@ -8,7 +8,7 @@ import { buildMeta } from "~/lib/seo";
 import { useCheckout } from "~/lib/checkout-context";
 import { restoreCartAfterPersistHydration, useCart } from "~/lib/cart";
 import { formatCurrency, cn } from "~/lib/utils";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useFetcher, useNavigate, useLoaderData, useRouteLoaderData } from "react-router";
 import { Button } from "~/components/ui/shadcn-button";
 import { Input as ShadInput } from "~/components/ui/shadcn-input";
@@ -226,10 +226,12 @@ function CheckoutForm() {
   const sourceCartItems =
     cartItems.length > 0 ? cartItems : formData.cartItems ?? [];
 
-  // Mirror persisted phase1 codes into the form so a prior gift card isn't
-  // invisible on step 1 while still applied on payment.
+  // Restore session codes once on load. Later clears must update phase1 so
+  // refresh doesn't bring a removed gift card / promo back.
+  const restoredCodesRef = useRef(false);
   useEffect(() => {
-    if (!formData.phase1) return;
+    if (!formData.phase1 || restoredCodesRef.current) return;
+    restoredCodesRef.current = true;
     const savedGift = (formData.phase1.giftCardCode ?? "").trim().toUpperCase();
     const savedPromo = (formData.phase1.promoCode ?? "").trim().toUpperCase();
     if (savedGift && (formData.phase1.giftCardAmount ?? 0) > 0) {
@@ -304,6 +306,41 @@ function CheckoutForm() {
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  function clearAppliedPromo(opts?: { keepInput?: boolean }) {
+    if (!opts?.keepInput) setDiscountCode("");
+    setAppliedPromoCode("");
+    setDiscountAmount(0);
+    setPromoMessage(null);
+    updatePhase1({
+      promoCode: "",
+      discountAmount: 0,
+    });
+  }
+
+  function clearAppliedGiftCard(opts?: { keepInput?: boolean }) {
+    if (!opts?.keepInput) setGiftCardCode("");
+    setAppliedGiftCardCode("");
+    setGiftCardAmount(0);
+    setGiftCardMessage(null);
+    updatePhase1({
+      giftCardCode: "",
+      giftCardAmount: 0,
+      giftCardBalance: 0,
+    });
+  }
+
+  function clearAppliedLoyalty() {
+    setRedeemLoyalty(false);
+    setLoyaltyPointsRedeemed(0);
+    setLoyaltyDiscountAmount(0);
+    setLoyaltyMessage(null);
+    updatePhase1({
+      redeemLoyalty: false,
+      loyaltyPointsRedeemed: 0,
+      loyaltyDiscountAmount: 0,
+    });
+  }
 
   const subtotal = typedCartItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
   const shipping = 0;
@@ -451,11 +488,16 @@ function CheckoutForm() {
       }
       setDiscountAmount(result.discountAmount ?? 0);
       setAppliedPromoCode(result.promoCode || code);
-      setGiftCardAmount(0);
-      setAppliedGiftCardCode("");
-      setGiftCardMessage(null);
+      clearAppliedGiftCard({ keepInput: true });
       setLoyaltyPointsRedeemed(result.loyaltyPointsRedeemed ?? 0);
       setLoyaltyDiscountAmount(result.loyaltyDiscountAmount ?? 0);
+      updatePhase1({
+        promoCode: result.promoCode || code,
+        discountAmount: result.discountAmount ?? 0,
+        giftCardCode: "",
+        giftCardAmount: 0,
+        giftCardBalance: 0,
+      });
       setPromoMessage(`Promo applied −${formatCurrency(result.discountAmount ?? 0)}`);
     } catch {
       setPromoMessage("Unable to apply promo code. Try again.");
@@ -498,11 +540,16 @@ function CheckoutForm() {
       }
       setGiftCardAmount(result.giftCardAmount ?? 0);
       setAppliedGiftCardCode(result.giftCardCode || code);
-      setDiscountAmount(0);
-      setAppliedPromoCode("");
-      setPromoMessage(null);
+      clearAppliedPromo({ keepInput: true });
       setLoyaltyPointsRedeemed(result.loyaltyPointsRedeemed ?? 0);
       setLoyaltyDiscountAmount(result.loyaltyDiscountAmount ?? 0);
+      updatePhase1({
+        giftCardCode: result.giftCardCode || code,
+        giftCardAmount: result.giftCardAmount ?? 0,
+        giftCardBalance: result.giftCardAmount ?? 0,
+        promoCode: "",
+        discountAmount: 0,
+      });
       setGiftCardMessage(
         `Gift card ${result.giftCardCode || code} applied −${formatCurrency(result.giftCardAmount ?? 0)}. ${GIFT_CARD_NO_POINTS_MESSAGE}`
       );
@@ -809,9 +856,8 @@ function CheckoutForm() {
                         const next = e.target.value.toUpperCase();
                         setDiscountCode(next);
                         if (appliedPromoCode && next !== appliedPromoCode) {
-                          setAppliedPromoCode("");
-                          setDiscountAmount(0);
-                          setPromoMessage(null);
+                          clearAppliedPromo({ keepInput: true });
+                          setDiscountCode(next);
                         }
                       }}
                       className="border-[#d1ccc3] focus-visible:ring-[#1b2a4a] rounded-xl font-mono"
@@ -848,9 +894,8 @@ function CheckoutForm() {
                         const next = e.target.value.toUpperCase();
                         setGiftCardCode(next);
                         if (appliedGiftCardCode && next !== appliedGiftCardCode) {
-                          setAppliedGiftCardCode("");
-                          setGiftCardAmount(0);
-                          setGiftCardMessage(null);
+                          clearAppliedGiftCard({ keepInput: true });
+                          setGiftCardCode(next);
                         }
                       }}
                       className="border-[#d1ccc3] focus-visible:ring-[#1b2a4a] rounded-xl font-mono"
@@ -914,12 +959,7 @@ function CheckoutForm() {
                         <Button
                           type="button"
                           variant="outline"
-                          onClick={() => {
-                            setRedeemLoyalty(false);
-                            setLoyaltyPointsRedeemed(0);
-                            setLoyaltyDiscountAmount(0);
-                            setLoyaltyMessage(null);
-                          }}
+                          onClick={clearAppliedLoyalty}
                           className="rounded-xl border-[#d1ccc3] text-[#1b2a4a] hover:bg-[#f0ece6]"
                         >
                           Remove points
