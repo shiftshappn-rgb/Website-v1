@@ -157,11 +157,34 @@ export function CheckoutProvider({ children }: { children: ReactNode }) {
   };
 
   const updatePhase1 = (data: Partial<Phase1Data>) => {
-    setFormData((prev) => ({
-      ...prev,
-      phase1: { ...prev.phase1, ...data } as Phase1Data,
-      phase: Math.max(prev.phase, 1) as 1 | 2 | 3,
-    }));
+    setFormData((prev) => {
+      const merged = { ...prev.phase1, ...data } as Phase1Data;
+      // Explicit empty strings from the API must clear prior codes (JSON omits
+      // undefined, which previously left a stale gift card on payment).
+      if ("giftCardCode" in data) {
+        merged.giftCardCode = data.giftCardCode ?? "";
+        if (!merged.giftCardCode) {
+          merged.giftCardAmount = data.giftCardAmount ?? 0;
+          merged.giftCardBalance = data.giftCardBalance ?? 0;
+        }
+      }
+      if ("promoCode" in data) {
+        merged.promoCode = data.promoCode ?? "";
+        if (!merged.promoCode) {
+          merged.discountAmount = data.discountAmount ?? 0;
+        }
+      }
+      if ("redeemLoyalty" in data && !data.redeemLoyalty) {
+        merged.redeemLoyalty = false;
+        merged.loyaltyPointsRedeemed = data.loyaltyPointsRedeemed ?? 0;
+        merged.loyaltyDiscountAmount = data.loyaltyDiscountAmount ?? 0;
+      }
+      return {
+        ...prev,
+        phase1: merged,
+        phase: Math.max(prev.phase, 1) as 1 | 2 | 3,
+      };
+    });
   };
 
   const updatePhase2 = (data: Partial<Phase2Data>) => {

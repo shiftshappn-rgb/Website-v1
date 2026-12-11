@@ -226,6 +226,35 @@ function CheckoutForm() {
   const sourceCartItems =
     cartItems.length > 0 ? cartItems : formData.cartItems ?? [];
 
+  // Mirror persisted phase1 codes into the form so a prior gift card isn't
+  // invisible on step 1 while still applied on payment.
+  useEffect(() => {
+    if (!formData.phase1) return;
+    const savedGift = (formData.phase1.giftCardCode ?? "").trim().toUpperCase();
+    const savedPromo = (formData.phase1.promoCode ?? "").trim().toUpperCase();
+    if (savedGift && (formData.phase1.giftCardAmount ?? 0) > 0) {
+      setGiftCardCode(savedGift);
+      setAppliedGiftCardCode(savedGift);
+      setGiftCardAmount(formData.phase1.giftCardAmount ?? 0);
+      setGiftCardMessage(
+        `Gift card ${savedGift} applied −${formatCurrency(formData.phase1.giftCardAmount ?? 0)}. ${GIFT_CARD_NO_POINTS_MESSAGE}`
+      );
+    }
+    if (savedPromo && (formData.phase1.discountAmount ?? 0) > 0) {
+      setDiscountCode(savedPromo);
+      setAppliedPromoCode(savedPromo);
+      setDiscountAmount(formData.phase1.discountAmount ?? 0);
+      setPromoMessage(
+        `Promo applied −${formatCurrency(formData.phase1.discountAmount ?? 0)}`
+      );
+    }
+    if (formData.phase1.redeemLoyalty && (formData.phase1.loyaltyDiscountAmount ?? 0) > 0) {
+      setRedeemLoyalty(true);
+      setLoyaltyPointsRedeemed(formData.phase1.loyaltyPointsRedeemed ?? 0);
+      setLoyaltyDiscountAmount(formData.phase1.loyaltyDiscountAmount ?? 0);
+    }
+  }, [formData.phase1]);
+
   const typedCartItems = (isHydrated ? sourceCartItems : []).map((item) => ({
     variantId: item.variantId,
     productId: item.productId,
@@ -498,14 +527,9 @@ function CheckoutForm() {
       const formData = new FormData();
       formData.append("intent", "submit");
       formData.append("cart", JSON.stringify(typedCartItems));
-      formData.append(
-        "discountCode",
-        giftCardsOnly ? "" : appliedPromoCode || discountCode
-      );
-      formData.append(
-        "giftCardCode",
-        giftCardsOnly ? "" : appliedGiftCardCode || giftCardCode
-      );
+      // Only send codes that were explicitly Applied — never the raw input.
+      formData.append("discountCode", giftCardsOnly ? "" : appliedPromoCode);
+      formData.append("giftCardCode", giftCardsOnly ? "" : appliedGiftCardCode);
       if (!giftCardsOnly && redeemLoyalty) {
         formData.append("redeemLoyalty", "1");
       }

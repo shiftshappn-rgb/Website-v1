@@ -86,9 +86,11 @@ export async function action({ request }: Route.ActionArgs) {
   return json({
     success: true,
     redirectTo: "/checkout/payment",
+    giftCardCode: quoted.quote.giftCardCode ?? "",
     giftCardAmount: quoted.quote.giftCardAmount,
     giftCardBalance: quoted.quote.giftCardBalance,
     discountAmount: quoted.quote.discountAmount,
+    promoCode: quoted.quote.promoCode ?? "",
     loyaltyPointsRedeemed: quoted.quote.loyaltyPointsRedeemed,
     loyaltyDiscountAmount: quoted.quote.loyaltyDiscountAmount,
     phase2Data: {

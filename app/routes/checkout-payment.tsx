@@ -66,10 +66,11 @@ function computeTotals(phase1: Phase1, phase2: Phase2, taxRatePercent: number) {
     Number(phase1.giftCardBalance ?? phase1.giftCardAmount ?? 0)
   );
   const afterLoyalty = Math.max(0, subtotal - discountAmount - loyaltyDiscountAmount);
+  const giftCardCode = (phase1.giftCardCode ?? "").trim();
   const giftCardAmount =
-    (phase1.giftCardCode ?? "").trim() && balance > 0
+    giftCardCode && balance > 0 && Number(phase1.giftCardAmount ?? 0) > 0
       ? Math.round(Math.min(balance, afterLoyalty + shippingCost) * 100) / 100
-      : Number(phase1.giftCardAmount ?? 0);
+      : Math.max(0, Number(phase1.giftCardAmount ?? 0));
   const merchandise = Math.max(0, afterLoyalty - giftCardAmount);
   const tax = computeTaxAmount(merchandise + shippingCost, taxRatePercent);
   const total = Math.max(0, merchandise + shippingCost + tax);
@@ -234,9 +235,19 @@ export default function CheckoutPhase3() {
     setPiLoading(true);
     setError(null);
 
+    const safePhase1 = {
+      ...phase1,
+      // Never re-apply a leftover code if amount was cleared / never applied.
+      giftCardCode:
+        (phase1.giftCardAmount ?? 0) > 0 ? phase1.giftCardCode ?? "" : "",
+      giftCardAmount: Math.max(0, Number(phase1.giftCardAmount ?? 0)),
+      giftCardBalance:
+        (phase1.giftCardAmount ?? 0) > 0 ? phase1.giftCardBalance : 0,
+      promoCode: (phase1.discountAmount ?? 0) > 0 ? phase1.promoCode ?? "" : "",
+    };
     const body = new FormData();
     body.append("intent", "create-payment-intent");
-    body.append("phase1", JSON.stringify(phase1));
+    body.append("phase1", JSON.stringify(safePhase1));
     body.append("phase2", JSON.stringify(phase2));
     body.append("cartItems", cartKey);
 
@@ -335,9 +346,18 @@ export default function CheckoutPhase3() {
         confirmedPaymentIntentId = confirmed.paymentIntentId;
       }
 
+      const safePhase1 = {
+        ...phase1,
+        giftCardCode:
+          (phase1.giftCardAmount ?? 0) > 0 ? phase1.giftCardCode ?? "" : "",
+        giftCardAmount: Math.max(0, Number(phase1.giftCardAmount ?? 0)),
+        giftCardBalance:
+          (phase1.giftCardAmount ?? 0) > 0 ? phase1.giftCardBalance : 0,
+        promoCode: (phase1.discountAmount ?? 0) > 0 ? phase1.promoCode ?? "" : "",
+      };
       const body = new FormData();
       body.append("intent", "place-order");
-      body.append("phase1", JSON.stringify(phase1));
+      body.append("phase1", JSON.stringify(safePhase1));
       body.append("phase2", JSON.stringify(phase2));
       body.append("cartItems", JSON.stringify(lineItems));
       body.append("agreePolicies", "on");
