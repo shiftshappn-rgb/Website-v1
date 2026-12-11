@@ -161,7 +161,16 @@ export function CartDrawer({ cloudName = null }: { cloudName?: string | null }) 
 
         <div className="flex-1 space-y-4 overflow-y-auto p-6">
           {items.length === 0 ? (
-            <p className="py-12 text-center text-charcoal/60">Your cart is empty</p>
+            <div className="flex flex-col items-center py-12 text-center">
+              <p className="text-charcoal/60">Your cart is empty</p>
+              <Link
+                to="/shop"
+                onClick={closeCart}
+                className="mt-4 text-sm font-medium text-navy underline-offset-2 hover:underline"
+              >
+                Add more items
+              </Link>
+            </div>
           ) : (
             rows.map((row) => {
               if (row.kind === "group") {
@@ -317,6 +326,17 @@ export function CartDrawer({ cloudName = null }: { cloudName?: string | null }) 
               );
             })
           )}
+          {items.length > 0 ? (
+            <div className="pt-2">
+              <Link
+                to="/shop"
+                onClick={closeCart}
+                className="text-sm font-medium text-navy underline-offset-2 hover:underline"
+              >
+                Add more items
+              </Link>
+            </div>
+          ) : null}
         </div>
 
         {items.length > 0 && (
