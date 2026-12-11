@@ -50,12 +50,16 @@ export async function action({ request }: Route.ActionArgs) {
     .trim()
     .toUpperCase();
 
+  // Resolve session before validation so signed-in shoppers are not asked for a password.
+  const sessionCustomer = await getCustomer(request);
+
   const phase1Check = validatePhase1Fields({
-    accountChoice,
-    email: emailFromForm,
+    accountChoice: sessionCustomer ? "login" : accountChoice,
+    email: sessionCustomer?.email ?? emailFromForm,
     password,
     name,
     cartItems,
+    sessionAuthenticated: Boolean(sessionCustomer),
   });
   if (hasFieldErrors(phase1Check.fieldErrors)) {
     return json(
@@ -92,7 +96,6 @@ export async function action({ request }: Route.ActionArgs) {
   }
   const quote = quoted.quote;
 
-  const sessionCustomer = await getCustomer(request);
   let customerId: string | undefined;
   let email = phase1Check.email;
   let resolvedAccountChoice = phase1Check.accountChoice ?? "guest";

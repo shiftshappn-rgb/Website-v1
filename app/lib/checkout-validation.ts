@@ -26,6 +26,8 @@ export function validatePhase1Fields(input: {
   password?: string;
   name?: string;
   cartItems: unknown;
+  /** When true, login password is not required (existing customer session). */
+  sessionAuthenticated?: boolean;
 }): {
   fieldErrors: CheckoutFieldErrors;
   email: string;
@@ -51,12 +53,12 @@ export function validatePhase1Fields(input: {
     fieldErrors.email = "Enter a valid email address.";
   }
 
-  if (accountChoice === "login") {
+  if (accountChoice === "login" && !input.sessionAuthenticated) {
     Object.assign(
       fieldErrors,
       validateLoginFields({ email, password: input.password ?? "" })
     );
-  } else if (accountChoice === "register") {
+  } else if (accountChoice === "register" && !input.sessionAuthenticated) {
     Object.assign(
       fieldErrors,
       validateRegisterFields({
