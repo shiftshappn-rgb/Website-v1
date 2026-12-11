@@ -2,12 +2,13 @@ import type { Route } from "./+types/api-checkout-quote";
 import { tryDb } from "~/db.server";
 import { buildCheckoutQuote } from "~/lib/checkout-pricing.server";
 import { assertSameOrigin, rateLimit } from "~/lib/checkout-security.server";
+import { getCustomer } from "~/lib/session.server";
 
 function json(body: unknown, init?: { status?: number }) {
   return Response.json(body, init);
 }
 
-/** Preview promo / gift-card amounts for the checkout order summary. */
+/** Preview promo / gift-card / loyalty amounts for the checkout order summary. */
 export async function action({ request }: Route.ActionArgs) {
   const origin = assertSameOrigin(request);
   if (!origin.ok) {
@@ -39,15 +40,20 @@ export async function action({ request }: Route.ActionArgs) {
   const giftCardCode = String(formData.get("giftCardCode") ?? "")
     .trim()
     .toUpperCase();
+  const redeemLoyalty = String(formData.get("redeemLoyalty") ?? "") === "1";
 
-  if (!promoCode && !giftCardCode) {
-    return json({ error: "Enter a promo or gift card code." }, { status: 400 });
+  const sessionCustomer = await getCustomer(request);
+
+  if (!promoCode && !giftCardCode && !redeemLoyalty) {
+    return json({ error: "Enter a promo, gift card, or apply loyalty points." }, { status: 400 });
   }
 
   const quoted = await buildCheckoutQuote(db, {
     cartItems,
     promoCode: promoCode || undefined,
     giftCardCode: giftCardCode || undefined,
+    redeemLoyalty: redeemLoyalty && Boolean(sessionCustomer?.id),
+    customerId: sessionCustomer?.id ?? null,
     phase2: null,
   });
 
@@ -66,6 +72,9 @@ export async function action({ request }: Route.ActionArgs) {
     giftCardCode: quote.giftCardCode ?? "",
     giftCardAmount: quote.giftCardAmount,
     giftCardBalance: quote.giftCardBalance,
+    loyaltyPointsRedeemed: quote.loyaltyPointsRedeemed,
+    loyaltyDiscountAmount: quote.loyaltyDiscountAmount,
+    loyaltyPointsBalance: quote.loyaltyPointsBalance,
     subtotal: quote.subtotal,
     tax: quote.tax,
     total: quote.total,

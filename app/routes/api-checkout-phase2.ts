@@ -3,6 +3,7 @@ import { tryDb } from "~/db.server";
 import { buildCheckoutQuote } from "~/lib/checkout-pricing.server";
 import { assertSameOrigin } from "~/lib/checkout-security.server";
 import { validatePhase2Fields } from "~/lib/checkout-validation";
+import { getCustomer } from "~/lib/session.server";
 
 function json(body: unknown, init?: { status?: number }) {
   return Response.json(body, init);
@@ -31,7 +32,9 @@ export async function action({ request }: Route.ActionArgs) {
   }
   const promoCode = String(formData.get("promoCode") ?? "") || undefined;
   const giftCardCode = String(formData.get("giftCardCode") ?? "") || undefined;
+  const redeemLoyalty = String(formData.get("redeemLoyalty") ?? "") === "1";
   const email = String(formData.get("email") ?? "");
+  const sessionCustomer = await getCustomer(request);
 
   let billingAddress: Record<string, string> = {};
   try {
@@ -62,6 +65,8 @@ export async function action({ request }: Route.ActionArgs) {
     cartItems,
     promoCode,
     giftCardCode,
+    redeemLoyalty: redeemLoyalty && Boolean(sessionCustomer?.id),
+    customerId: sessionCustomer?.id ?? null,
     email,
     phase2: {
       deliveryLocationId,
@@ -84,6 +89,8 @@ export async function action({ request }: Route.ActionArgs) {
     giftCardAmount: quoted.quote.giftCardAmount,
     giftCardBalance: quoted.quote.giftCardBalance,
     discountAmount: quoted.quote.discountAmount,
+    loyaltyPointsRedeemed: quoted.quote.loyaltyPointsRedeemed,
+    loyaltyDiscountAmount: quoted.quote.loyaltyDiscountAmount,
     phase2Data: {
       deliveryLocationId: quoted.quote.deliveryLocationId ?? deliveryLocationId,
       deliveryTimeSlotId: quoted.quote.deliveryTimeSlotId ?? deliveryTimeSlotId,

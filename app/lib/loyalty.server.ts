@@ -1,7 +1,19 @@
 import type { PrismaClient } from "@prisma/client";
+import { pointsForSubtotal } from "~/lib/loyalty";
 import { normalizeEmail } from "~/lib/validation";
 
+export {
+  cadToPoints,
+  maxRedeemablePoints,
+  MIN_REDEEM_POINTS,
+  POINTS_PER_CAD,
+  pointsForSubtotal,
+  pointsToCad,
+  redeemProgress,
+} from "~/lib/loyalty";
+
 type Db = PrismaClient;
+type SqlClient = Pick<PrismaClient, "$executeRaw">;
 
 /**
  * Prefer signed-in session, then an account whose email matches the order email.
@@ -32,11 +44,6 @@ export async function resolveLoyaltyCustomerId(
   }
 
   return byEmail.id;
-}
-
-/** 1 point per whole CAD dollar of merchandise subtotal. */
-export function pointsForSubtotal(subtotal: number): number {
-  return Math.max(0, Math.floor(Number(subtotal) || 0));
 }
 
 /**
@@ -91,4 +98,57 @@ export async function awardOrderLoyaltyPoints(
   }
 
   return points;
+}
+
+/** Conditionally debit loyalty points (Neon HTTP–safe single statement). */
+export async function debitLoyaltyPointsAtomic(
+  db: SqlClient,
+  customerId: string,
+  points: number
+): Promise<boolean> {
+  const amount = Math.floor(points);
+  if (amount <= 0) return true;
+  const rows = await db.$executeRaw`
+    UPDATE "Customer"
+    SET "loyaltyPoints" = "loyaltyPoints" - ${amount}
+    WHERE id = ${customerId}
+      AND "loyaltyPoints" >= ${amount}
+  `;
+  return rows === 1;
+}
+
+/** Credit points back if order create fails after a successful debit. */
+export async function creditLoyaltyPointsAtomic(
+  db: SqlClient,
+  customerId: string,
+  points: number
+): Promise<void> {
+  const amount = Math.floor(points);
+  if (amount <= 0) return;
+  await db.$executeRaw`
+    UPDATE "Customer"
+    SET "loyaltyPoints" = "loyaltyPoints" + ${amount}
+    WHERE id = ${customerId}
+  `;
+}
+
+export async function recordLoyaltyRedemptionLedger(
+  db: Db,
+  opts: {
+    customerId: string;
+    points: number;
+    orderId: string;
+    orderNumber: string;
+  }
+): Promise<void> {
+  const points = Math.floor(opts.points);
+  if (points <= 0) return;
+  await db.loyaltyLedger.create({
+    data: {
+      customerId: opts.customerId,
+      points: -points,
+      reason: `Redeemed on order ${opts.orderNumber}`,
+      orderId: opts.orderId,
+    },
+  });
 }

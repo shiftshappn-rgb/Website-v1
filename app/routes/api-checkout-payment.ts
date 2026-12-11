@@ -18,6 +18,9 @@ import { resolveGiftCardFromLabel } from "~/lib/gift-card.server";
 import { checkoutSuccessPath } from "~/lib/order-access.server";
 import {
   awardOrderLoyaltyPoints,
+  creditLoyaltyPointsAtomic,
+  debitLoyaltyPointsAtomic,
+  recordLoyaltyRedemptionLedger,
   resolveLoyaltyCustomerId,
 } from "~/lib/loyalty.server";
 import { deliverOrderConfirmation, recordPaidOrder } from "~/lib/paid-order.server";
@@ -37,6 +40,9 @@ type Phase1 = {
   promoCode?: string;
   hasGiftCards?: boolean;
   hasProducts?: boolean;
+  redeemLoyalty?: boolean;
+  loyaltyPointsRedeemed?: number;
+  loyaltyDiscountAmount?: number;
 };
 
 type Phase2 = {
@@ -158,10 +164,21 @@ export async function action({ request }: Route.ActionArgs) {
     );
   }
 
+  const earlySessionCustomer = await getCustomer(request);
+  const earlyCustomerId = await resolveLoyaltyCustomerId(db, {
+    sessionCustomerId: earlySessionCustomer?.id ?? null,
+    phase1CustomerId: phase1.customerId ?? null,
+    email: earlySessionCustomer?.email
+      ? normalizeEmail(earlySessionCustomer.email)
+      : email,
+  });
+
   const quoted = await buildCheckoutQuote(db, {
     cartItems,
     promoCode: phase1.promoCode,
     giftCardCode: phase1.giftCardCode,
+    redeemLoyalty: Boolean(phase1.redeemLoyalty) && Boolean(earlyCustomerId),
+    customerId: earlyCustomerId,
     phase2: {
       deliveryLocationId: phase2.deliveryLocationId,
       deliveryLocationType: phase2.deliveryLocationType,
@@ -195,6 +212,13 @@ export async function action({ request }: Route.ActionArgs) {
         amountCents: 0,
         quoteHash: quote.quoteHash,
         total: quote.total,
+        subtotal: quote.subtotal,
+        discountAmount: quote.discountAmount,
+        giftCardAmount: quote.giftCardAmount,
+        loyaltyPointsRedeemed: quote.loyaltyPointsRedeemed,
+        loyaltyDiscountAmount: quote.loyaltyDiscountAmount,
+        shippingCost: quote.shippingCost,
+        tax: quote.tax,
       });
     }
     try {
@@ -220,6 +244,8 @@ export async function action({ request }: Route.ActionArgs) {
         subtotal: quote.subtotal,
         discountAmount: quote.discountAmount,
         giftCardAmount: quote.giftCardAmount,
+        loyaltyPointsRedeemed: quote.loyaltyPointsRedeemed,
+        loyaltyDiscountAmount: quote.loyaltyDiscountAmount,
       });
     } catch (error) {
       console.error("[checkout] PaymentIntent create failed:", error);
@@ -329,10 +355,29 @@ export async function action({ request }: Route.ActionArgs) {
 
     const orderNumber = generateOrderNumber();
 
-    // Debit gift card / promo before creating the order so a failed redeem
-    // cannot leave a fulfilled order with an unpaid gift-card discount.
+    // Debit loyalty / gift card / promo before creating the order.
+    let loyaltyDebited = false;
     let giftCardDebited = false;
     let promoIncremented = false;
+
+    if (quote.loyaltyPointsRedeemed > 0) {
+      if (!customerId) {
+        return json({ error: "Sign in to use loyalty points." }, 401);
+      }
+      const debited = await debitLoyaltyPointsAtomic(
+        db,
+        customerId,
+        quote.loyaltyPointsRedeemed
+      );
+      if (!debited) {
+        return json(
+          { error: "Not enough loyalty points. Refresh and try again." },
+          409
+        );
+      }
+      loyaltyDebited = true;
+    }
+
     if (quote.giftCardCode && quote.giftCardAmount > 0) {
       const redeemed = await redeemGiftCardAtomic(
         db,
@@ -340,6 +385,13 @@ export async function action({ request }: Route.ActionArgs) {
         quote.giftCardAmount
       );
       if (!redeemed) {
+        if (loyaltyDebited && customerId) {
+          await creditLoyaltyPointsAtomic(
+            db,
+            customerId,
+            quote.loyaltyPointsRedeemed
+          );
+        }
         return json(
           {
             error:
@@ -359,6 +411,13 @@ export async function action({ request }: Route.ActionArgs) {
             db,
             quote.giftCardCode,
             quote.giftCardAmount
+          );
+        }
+        if (loyaltyDebited && customerId) {
+          await creditLoyaltyPointsAtomic(
+            db,
+            customerId,
+            quote.loyaltyPointsRedeemed
           );
         }
         return json(
@@ -382,6 +441,8 @@ export async function action({ request }: Route.ActionArgs) {
         total: quote.total,
         discountAmount: quote.discountAmount,
         giftCardAmount: quote.giftCardAmount,
+        loyaltyPointsRedeemed: quote.loyaltyPointsRedeemed,
+        loyaltyDiscountAmount: quote.loyaltyDiscountAmount,
         promoCode: quote.promoCode,
         giftCardCode: quote.giftCardCode,
         idempotencyKey,
@@ -415,7 +476,17 @@ export async function action({ request }: Route.ActionArgs) {
           console.error("[checkout] Gift card credit-back failed:", creditError);
         }
       }
-      // Promo usage is not rolled back (idempotent-ish); log for ops.
+      if (loyaltyDebited && customerId) {
+        try {
+          await creditLoyaltyPointsAtomic(
+            db,
+            customerId,
+            quote.loyaltyPointsRedeemed
+          );
+        } catch (creditError) {
+          console.error("[checkout] Loyalty credit-back failed:", creditError);
+        }
+      }
       if (promoIncremented) {
         console.error("[checkout] Promo usage kept after order failure", {
           code: quote.promoCode,
@@ -424,16 +495,40 @@ export async function action({ request }: Route.ActionArgs) {
       throw error;
     }
 
-    // Duplicate place-order (idempotency): undo this attempt's debit.
-    if (alreadyExisted && giftCardDebited && quote.giftCardCode) {
+    // Duplicate place-order (idempotency): undo this attempt's debits.
+    if (alreadyExisted) {
+      if (giftCardDebited && quote.giftCardCode) {
+        try {
+          await creditGiftCardAtomic(
+            db,
+            quote.giftCardCode,
+            quote.giftCardAmount
+          );
+        } catch (creditError) {
+          console.error("[checkout] Gift card credit-back on duplicate failed:", creditError);
+        }
+      }
+      if (loyaltyDebited && customerId) {
+        try {
+          await creditLoyaltyPointsAtomic(
+            db,
+            customerId,
+            quote.loyaltyPointsRedeemed
+          );
+        } catch (creditError) {
+          console.error("[checkout] Loyalty credit-back on duplicate failed:", creditError);
+        }
+      }
+    } else if (loyaltyDebited && customerId && quote.loyaltyPointsRedeemed > 0) {
       try {
-        await creditGiftCardAtomic(
-          db,
-          quote.giftCardCode,
-          quote.giftCardAmount
-        );
-      } catch (creditError) {
-        console.error("[checkout] Gift card credit-back on duplicate failed:", creditError);
+        await recordLoyaltyRedemptionLedger(db, {
+          customerId,
+          points: quote.loyaltyPointsRedeemed,
+          orderId: order.id,
+          orderNumber: order.orderNumber,
+        });
+      } catch (error) {
+        console.error("[checkout] Loyalty ledger write failed:", error);
       }
     }
 

@@ -33,6 +33,8 @@ export type RecordPaidOrderInput = {
   currency?: string;
   discountAmount?: number;
   giftCardAmount?: number;
+  loyaltyPointsRedeemed?: number;
+  loyaltyDiscountAmount?: number;
   promoCode?: string | null;
   giftCardCode?: string | null;
   idempotencyKey?: string | null;
@@ -102,6 +104,8 @@ export async function recordPaidOrder(db: Db, input: RecordPaidOrderInput) {
           currency: input.currency ?? "CAD",
           discountAmount: input.discountAmount ?? 0,
           giftCardAmount: input.giftCardAmount ?? 0,
+          loyaltyPointsRedeemed: input.loyaltyPointsRedeemed ?? 0,
+          loyaltyDiscountAmount: input.loyaltyDiscountAmount ?? 0,
           promoCode: blankToNull(input.promoCode),
           giftCardCode: blankToNull(input.giftCardCode),
           idempotencyKey,
