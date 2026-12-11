@@ -301,6 +301,7 @@ export default function CheckoutPhase2() {
       const response = await fetch("/api/checkout/phase2", {
         method: "POST",
         body: formData,
+        credentials: "include",
         headers: { Accept: "application/json" },
       });
       let result: {

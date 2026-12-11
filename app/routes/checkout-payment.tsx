@@ -226,7 +226,11 @@ export default function CheckoutPhase3() {
     body.append("phase2", JSON.stringify(phase2));
     body.append("cartItems", cartKey);
 
-    fetch("/api/checkout/payment", { method: "POST", body })
+    fetch("/api/checkout/payment", {
+      method: "POST",
+      body,
+      credentials: "include",
+    })
       .then(async (response) => {
         let result: {
           error?: string;
@@ -325,7 +329,11 @@ export default function CheckoutPhase3() {
         body.append("paymentIntentId", confirmedPaymentIntentId);
       }
 
-      const response = await fetch("/api/checkout/payment", { method: "POST", body });
+      const response = await fetch("/api/checkout/payment", {
+        method: "POST",
+        body,
+        credentials: "include",
+      });
 
       if (response.redirected) {
         clearCart();

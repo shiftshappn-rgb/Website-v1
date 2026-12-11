@@ -238,6 +238,7 @@ function CheckoutForm() {
     const response = await fetch("/api/checkout/quote", {
       method: "POST",
       body: formData,
+      credentials: "include",
       headers: { Accept: "application/json" },
     });
     let result: {
@@ -372,14 +373,17 @@ function CheckoutForm() {
         "giftCardCode",
         giftCardsOnly ? "" : appliedGiftCardCode || giftCardCode
       );
-      formData.append("accountChoice", isLoggedIn ? "login" : accountChoice);
+      // Signed-in users already have a session cookie — never re-ask for password.
+      // Use "guest" for field validation only; the API attaches customerId from the session.
+      formData.append("accountChoice", isLoggedIn ? "guest" : accountChoice);
       formData.append("email", isLoggedIn ? loggedInCustomer!.email : email);
-      formData.append("password", password);
+      formData.append("password", isLoggedIn ? "" : password);
       formData.append("name", name);
 
       const response = await fetch("/api/checkout/phase1", {
         method: "POST",
         body: formData,
+        credentials: "include",
         headers: { Accept: "application/json" },
       });
       let result: {
