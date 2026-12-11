@@ -263,6 +263,10 @@ async function handleCheckoutCompleted(
         orderId: order.id,
         orderNumber: order.orderNumber,
         subtotal,
+        discountAmount: parseFloat(metadata.discountAmount ?? "0") || 0,
+        giftCardAmount: Number.isFinite(giftCardAmount) ? giftCardAmount : 0,
+        loyaltyDiscountAmount:
+          parseFloat(metadata.loyaltyDiscountAmount ?? "0") || 0,
       });
     }
   }

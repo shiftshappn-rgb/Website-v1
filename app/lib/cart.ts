@@ -58,6 +58,8 @@ type CartState = {
     packGroupId?: string
   ) => void;
   clearCart: () => void;
+  /** Replace cart contents (used to restore from in-progress checkout). */
+  replaceItems: (items: CartItem[]) => void;
   openCart: () => void;
   closeCart: () => void;
   toggleCart: () => void;
@@ -313,6 +315,10 @@ export const useCart = create<CartState>()(
       },
 
       clearCart: () => set({ items: [] }),
+      replaceItems: (items) => {
+        const next = sanitizeCartItems(items) as CartItem[];
+        set({ items: next });
+      },
       openCart: () => set({ isOpen: true }),
       closeCart: () => set({ isOpen: false }),
       toggleCart: () => set((state) => ({ isOpen: !state.isOpen })),
@@ -348,24 +354,65 @@ export const useCart = create<CartState>()(
     {
       name: "shiftshappn-cart",
       version: 2,
+      partialize: (state) => ({ items: state.items }),
       migrate: (persisted) => {
         const state = persisted as { items?: unknown } | undefined;
         return {
           items: sanitizeCartItems(state?.items) as CartItem[],
-          isOpen: false,
         };
       },
       merge: (persisted, current) => {
-        const raw = persisted as Partial<CartState> | undefined;
+        const raw = persisted as { items?: unknown } | undefined;
         const items = sanitizeCartItems(raw?.items ?? current.items) as CartItem[];
         return {
           ...current,
-          ...raw,
           items,
         };
       },
     }
   )
 );
+
+const CHECKOUT_STORAGE_KEY = "shiftshappn-checkout";
+
+function readCheckoutSessionItems(): CartItem[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = sessionStorage.getItem(CHECKOUT_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as { cartItems?: unknown };
+    return sanitizeCartItems(parsed.cartItems) as CartItem[];
+  } catch {
+    return [];
+  }
+}
+
+/** If the shop cart was wiped but checkout still has lines, put them back. */
+export function restoreCartFromCheckoutSession(): boolean {
+  if (typeof window === "undefined") return false;
+  const cart = useCart.getState();
+  if (cart.items.length > 0) return false;
+  const items = readCheckoutSessionItems();
+  if (items.length === 0) return false;
+  cart.replaceItems(items);
+  return true;
+}
+
+/** Wait for localStorage rehydration, then restore from checkout if still empty. */
+export function restoreCartAfterPersistHydration(): void {
+  if (typeof window === "undefined") return;
+  const api = useCart.persist;
+  const run = () => {
+    restoreCartFromCheckoutSession();
+  };
+  if (api.hasHydrated()) {
+    run();
+    return;
+  }
+  const unsub = api.onFinishHydration(() => {
+    run();
+    unsub();
+  });
+}
 
 export type { SanitizedCartItem, CartActionResult };

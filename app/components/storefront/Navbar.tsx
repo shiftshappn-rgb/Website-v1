@@ -1,7 +1,7 @@
 import { Form, Link, useLocation } from "react-router";
 import { ShoppingBag, Search, User, Menu } from "lucide-react";
 import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
-import { useCart } from "~/lib/cart";
+import { restoreCartAfterPersistHydration, useCart } from "~/lib/cart";
 import { cn } from "~/lib/utils";
 
 const CartDrawer = lazy(() =>
@@ -222,6 +222,7 @@ export function Navbar({
   const overlay = isHome && !scrolled;
 
   useEffect(() => {
+    restoreCartAfterPersistHydration();
     setIsHydrated(true);
     function onScroll() {
       setScrolled(window.scrollY > 48);

@@ -3,6 +3,30 @@ export function pointsForSubtotal(subtotal: number): number {
   return Math.max(0, Math.floor(Number(subtotal) || 0));
 }
 
+/**
+ * Points earned on an order — only the cash/card merchandise after promo,
+ * loyalty credit, and gift card. Gift-card-covered dollars do not earn points.
+ */
+export function pointsForOrderEarn(opts: {
+  subtotal: number;
+  discountAmount?: number;
+  giftCardAmount?: number;
+  loyaltyDiscountAmount?: number;
+}): number {
+  const earnable = Math.max(
+    0,
+    (Number(opts.subtotal) || 0) -
+      (Number(opts.discountAmount) || 0) -
+      (Number(opts.giftCardAmount) || 0) -
+      (Number(opts.loyaltyDiscountAmount) || 0)
+  );
+  return pointsForSubtotal(earnable);
+}
+
+/** Shown at checkout when a gift card is applied. */
+export const GIFT_CARD_NO_POINTS_MESSAGE =
+  "Gift card credit does not earn loyalty points.";
+
 /** 100 points = $1 CAD store credit. */
 export const POINTS_PER_CAD = 100;
 
