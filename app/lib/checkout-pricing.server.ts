@@ -499,6 +499,18 @@ export async function buildCheckoutQuote(
   );
 
   const promoCode = (input.promoCode ?? "").trim().toUpperCase() || undefined;
+  const giftCardCode =
+    (input.giftCardCode ?? "").trim().toUpperCase() || undefined;
+
+  if (promoCode && giftCardCode) {
+    const message = "Promo codes and gift cards cannot be used together.";
+    return {
+      ok: false,
+      error: message,
+      fieldErrors: { promoCode: message, giftCardCode: message },
+    };
+  }
+
   let discountAmount = 0;
   let discountType: DiscountType | undefined;
   let freeShippingDiscount = false;
@@ -524,8 +536,6 @@ export async function buildCheckoutQuote(
     }
   }
 
-  const giftCardCode =
-    (input.giftCardCode ?? "").trim().toUpperCase() || undefined;
   if (giftCardCode && isGiftCardsOnly) {
     return {
       ok: false,

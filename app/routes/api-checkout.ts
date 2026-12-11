@@ -77,6 +77,13 @@ export async function action({ request }: Route.ActionArgs) {
     );
   }
 
+  if (discountCodeRaw && giftCardCodeRaw) {
+    return data(
+      { error: "Promo codes and gift cards cannot be used together." },
+      { status: 400 }
+    );
+  }
+
   for (const item of cartItems) {
     if (isGiftCardItem(item)) {
       const amount = item.giftAmount ?? item.price;
