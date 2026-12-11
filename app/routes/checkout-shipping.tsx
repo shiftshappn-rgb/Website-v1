@@ -6,6 +6,7 @@ import { cn, formatCurrency } from "~/lib/utils";
 import { Button } from "~/components/ui/shadcn-button";
 import { Input as ShadInput } from "~/components/ui/shadcn-input";
 import { tryDb } from "~/db.server";
+import { pointsForSubtotal } from "~/lib/loyalty";
 import { getCustomer } from "~/lib/session.server";
 import type { LocationType } from "@prisma/client";
 import { CA_PROVINCES } from "~/lib/validation";
@@ -297,6 +298,9 @@ export default function CheckoutPhase2() {
       formData.append("promoCode", phase1?.promoCode ?? "");
       formData.append("giftCardCode", phase1?.giftCardCode ?? "");
       formData.append("email", phase1?.email ?? "");
+      if (phase1?.redeemLoyalty) {
+        formData.append("redeemLoyalty", "1");
+      }
 
       const response = await fetch("/api/checkout/phase2", {
         method: "POST",
@@ -312,6 +316,8 @@ export default function CheckoutPhase2() {
         giftCardAmount?: number;
         giftCardBalance?: number;
         discountAmount?: number;
+        loyaltyPointsRedeemed?: number;
+        loyaltyDiscountAmount?: number;
         redirectTo?: string;
         error?: string;
         fieldErrors?: Record<string, string>;
@@ -331,7 +337,9 @@ export default function CheckoutPhase2() {
       if (
         typeof result.giftCardAmount === "number" ||
         typeof result.giftCardBalance === "number" ||
-        typeof result.discountAmount === "number"
+        typeof result.discountAmount === "number" ||
+        typeof result.loyaltyPointsRedeemed === "number" ||
+        typeof result.loyaltyDiscountAmount === "number"
       ) {
         updatePhase1({
           ...(typeof result.giftCardAmount === "number"
@@ -342,6 +350,15 @@ export default function CheckoutPhase2() {
             : {}),
           ...(typeof result.discountAmount === "number"
             ? { discountAmount: result.discountAmount }
+            : {}),
+          ...(typeof result.loyaltyPointsRedeemed === "number"
+            ? { loyaltyPointsRedeemed: result.loyaltyPointsRedeemed }
+            : {}),
+          ...(typeof result.loyaltyDiscountAmount === "number"
+            ? { loyaltyDiscountAmount: result.loyaltyDiscountAmount }
+            : {}),
+          ...(typeof result.loyaltyPointsRedeemed === "number"
+            ? { redeemLoyalty: result.loyaltyPointsRedeemed > 0 }
             : {}),
         });
       }
@@ -846,6 +863,14 @@ export default function CheckoutPhase2() {
                   : "$9.95"}
               </span>
             </div>
+            {pointsForSubtotal(phase1.subtotal ?? 0) > 0 ? (
+              <div className="flex justify-between text-[#1b2a4a]">
+                <span>Points you&apos;ll earn</span>
+                <span className="font-medium">
+                  +{pointsForSubtotal(phase1.subtotal ?? 0)} pts
+                </span>
+              </div>
+            ) : null}
             {selectedLocation && (
               <div className="pt-2 border-t border-[#f0ece6]">
                 <p className="text-xs text-[#888]">Delivering to:</p>

@@ -20,6 +20,7 @@ import {
   taxLabel,
 } from "~/lib/tax";
 import { loadTaxRatePercent } from "~/lib/tax.server";
+import { pointsForSubtotal } from "~/lib/loyalty";
 import { cn, formatCurrency } from "~/lib/utils";
 
 type Phase1 = {
@@ -30,6 +31,9 @@ type Phase1 = {
   giftCardBalance?: number;
   giftCardCode?: string;
   promoCode?: string;
+  loyaltyPointsRedeemed?: number;
+  loyaltyDiscountAmount?: number;
+  redeemLoyalty?: boolean;
 };
 
 type Phase2 = {
@@ -54,25 +58,27 @@ type Phase2 = {
 function computeTotals(phase1: Phase1, phase2: Phase2, taxRatePercent: number) {
   const subtotal = Number(phase1.subtotal ?? 0);
   const discountAmount = Number(phase1.discountAmount ?? 0);
+  const loyaltyDiscountAmount = Number(phase1.loyaltyDiscountAmount ?? 0);
+  const loyaltyPointsRedeemed = Number(phase1.loyaltyPointsRedeemed ?? 0);
   const shippingCost = Number(phase2.shippingCost ?? 0);
   const balance = Math.max(
     0,
     Number(phase1.giftCardBalance ?? phase1.giftCardAmount ?? 0)
   );
+  const afterLoyalty = Math.max(0, subtotal - discountAmount - loyaltyDiscountAmount);
   const giftCardAmount =
     (phase1.giftCardCode ?? "").trim() && balance > 0
-      ? Math.round(
-          Math.min(balance, Math.max(0, subtotal - discountAmount) + shippingCost) *
-            100
-        ) / 100
+      ? Math.round(Math.min(balance, afterLoyalty + shippingCost) * 100) / 100
       : Number(phase1.giftCardAmount ?? 0);
-  const merchandise = Math.max(0, subtotal - discountAmount - giftCardAmount);
+  const merchandise = Math.max(0, afterLoyalty - giftCardAmount);
   const tax = computeTaxAmount(merchandise + shippingCost, taxRatePercent);
   const total = Math.max(0, merchandise + shippingCost + tax);
   return {
     subtotal,
     discountAmount,
     giftCardAmount,
+    loyaltyDiscountAmount,
+    loyaltyPointsRedeemed,
     shippingCost,
     merchandise,
     tax,
@@ -160,6 +166,8 @@ export default function CheckoutPhase3() {
     subtotal?: number;
     discountAmount?: number;
     giftCardAmount?: number;
+    loyaltyPointsRedeemed?: number;
+    loyaltyDiscountAmount?: number;
     shippingCost?: number;
     tax?: number;
     total?: number;
@@ -178,6 +186,8 @@ export default function CheckoutPhase3() {
         subtotal: 0,
         discountAmount: 0,
         giftCardAmount: 0,
+        loyaltyDiscountAmount: 0,
+        loyaltyPointsRedeemed: 0,
         shippingCost: 0,
         tax: 0,
         total: 0,
@@ -191,6 +201,10 @@ export default function CheckoutPhase3() {
       subtotal: serverTotals.subtotal ?? local.subtotal,
       discountAmount: serverTotals.discountAmount ?? local.discountAmount,
       giftCardAmount: serverTotals.giftCardAmount ?? local.giftCardAmount,
+      loyaltyDiscountAmount:
+        serverTotals.loyaltyDiscountAmount ?? local.loyaltyDiscountAmount,
+      loyaltyPointsRedeemed:
+        serverTotals.loyaltyPointsRedeemed ?? local.loyaltyPointsRedeemed,
       shippingCost: serverTotals.shippingCost ?? local.shippingCost,
       tax: serverTotals.tax ?? local.tax,
       total: serverTotals.total ?? local.total,
@@ -239,6 +253,8 @@ export default function CheckoutPhase3() {
           subtotal?: number;
           discountAmount?: number;
           giftCardAmount?: number;
+          loyaltyPointsRedeemed?: number;
+          loyaltyDiscountAmount?: number;
           shippingCost?: number;
           tax?: number;
           total?: number;
@@ -264,6 +280,8 @@ export default function CheckoutPhase3() {
           subtotal: result.subtotal,
           discountAmount: result.discountAmount,
           giftCardAmount: result.giftCardAmount,
+          loyaltyPointsRedeemed: result.loyaltyPointsRedeemed,
+          loyaltyDiscountAmount: result.loyaltyDiscountAmount,
           shippingCost: result.shippingCost,
           tax: result.tax,
           total: result.total,
@@ -681,6 +699,13 @@ export default function CheckoutPhase3() {
                 green
               />
             )}
+            {totals.loyaltyDiscountAmount > 0 && (
+              <TotalsRow
+                label={`Rewards (${totals.loyaltyPointsRedeemed} pts)`}
+                value={`−${formatCurrency(totals.loyaltyDiscountAmount)}`}
+                green
+              />
+            )}
             <TotalsRow
               label="Shipping"
               value={totals.shippingCost === 0 ? "Free" : formatCurrency(totals.shippingCost)}
@@ -694,6 +719,12 @@ export default function CheckoutPhase3() {
             ) : (
               <TotalsRow label="Inclusive of tax" value="—" />
             )}
+            {pointsForSubtotal(totals.subtotal) > 0 ? (
+              <TotalsRow
+                label="Points you'll earn"
+                value={`+${pointsForSubtotal(totals.subtotal)} pts`}
+              />
+            ) : null}
             <div className="border-t border-[#e5e0d8] pt-3">
               <TotalsRow label="Total" value={formatCurrency(totals.total)} bold />
             </div>

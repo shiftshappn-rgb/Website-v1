@@ -49,6 +49,7 @@ export async function action({ request }: Route.ActionArgs) {
   const giftCardCodeRaw = String(formData.get("giftCardCode") ?? "")
     .trim()
     .toUpperCase();
+  const redeemLoyalty = String(formData.get("redeemLoyalty") ?? "") === "1";
 
   // Resolve session before validation so signed-in shoppers are not asked for a password.
   const sessionCustomer = await getCustomer(request);
@@ -71,7 +72,7 @@ export async function action({ request }: Route.ActionArgs) {
     );
   }
 
-  if (discountCodeRaw || giftCardCodeRaw) {
+  if (discountCodeRaw || giftCardCodeRaw || redeemLoyalty) {
     const limited = await rateLimit(request, "checkout-promo", {
       limit: 30,
       windowMs: 60_000,
@@ -80,21 +81,6 @@ export async function action({ request }: Route.ActionArgs) {
       return json({ error: limited.error }, { status: 429 });
     }
   }
-
-  const quoted = await buildCheckoutQuote(db, {
-    cartItems,
-    promoCode: discountCodeRaw || undefined,
-    giftCardCode: giftCardCodeRaw || undefined,
-    phase2: null,
-    email: phase1Check.email,
-  });
-  if (!quoted.ok) {
-    return json(
-      { error: quoted.error, fieldErrors: quoted.fieldErrors },
-      { status: 400 }
-    );
-  }
-  const quote = quoted.quote;
 
   let customerId: string | undefined;
   let email = phase1Check.email;
@@ -168,6 +154,23 @@ export async function action({ request }: Route.ActionArgs) {
     shouldSetSession = true;
   }
 
+  const quoted = await buildCheckoutQuote(db, {
+    cartItems,
+    promoCode: discountCodeRaw || undefined,
+    giftCardCode: giftCardCodeRaw || undefined,
+    redeemLoyalty: redeemLoyalty && Boolean(customerId),
+    customerId: customerId ?? null,
+    phase2: null,
+    email,
+  });
+  if (!quoted.ok) {
+    return json(
+      { error: quoted.error, fieldErrors: quoted.fieldErrors },
+      { status: 400 }
+    );
+  }
+  const quote = quoted.quote;
+
   const headers: HeadersInit = {};
   if (shouldSetSession && customerId) {
     headers["Set-Cookie"] = await commitCustomerSessionCookie(customerId);
@@ -186,11 +189,15 @@ export async function action({ request }: Route.ActionArgs) {
         discountAmount: quote.discountAmount,
         giftCardAmount: quote.giftCardAmount,
         giftCardBalance: quote.giftCardBalance,
+        loyaltyPointsRedeemed: quote.loyaltyPointsRedeemed,
+        loyaltyDiscountAmount: quote.loyaltyDiscountAmount,
+        redeemLoyalty: redeemLoyalty && quote.loyaltyPointsRedeemed > 0,
         subtotal: quote.subtotal,
         hasGiftCards: quote.hasGiftCards,
         hasProducts: quote.hasProducts,
       },
       lineItems: quote.lines,
+      loyaltyPointsBalance: quote.loyaltyPointsBalance,
     },
     { headers }
   );

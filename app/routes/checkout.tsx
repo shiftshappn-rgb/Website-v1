@@ -13,6 +13,13 @@ import { Link, useFetcher, useNavigate, useLoaderData, useRouteLoaderData } from
 import { Button } from "~/components/ui/shadcn-button";
 import { Input as ShadInput } from "~/components/ui/shadcn-input";
 import { Badge } from "~/components/ui/shadcn-badge";
+import {
+  maxRedeemablePoints,
+  MIN_REDEEM_POINTS,
+  pointsForSubtotal,
+  pointsToCad,
+  redeemProgress,
+} from "~/lib/loyalty";
 import { computeTaxAmount, DEFAULT_TAX_RATE_PERCENT, taxLabel } from "~/lib/tax";
 
 export function meta({}: Route.MetaArgs) {
@@ -26,8 +33,10 @@ export function meta({}: Route.MetaArgs) {
 export async function loader({ request }: Route.LoaderArgs) {
   const db = tryDb();
   const customer = db ? await getCustomer(request) : null;
+  const loyaltyPoints = customer?.loyaltyPoints ?? 0;
 
   return {
+    loyaltyPoints,
     dbAvailable: !!db,
     googleAuthEnabled: isGoogleOAuthConfigured(),
     customer: customer
@@ -58,6 +67,8 @@ function OrderSummary({
   subtotal,
   discountAmount,
   giftCardAmount,
+  loyaltyDiscountAmount,
+  loyaltyPointsRedeemed,
   shipping,
   tax,
   taxRatePercent,
@@ -79,6 +90,8 @@ function OrderSummary({
   subtotal: number;
   discountAmount: number;
   giftCardAmount: number;
+  loyaltyDiscountAmount: number;
+  loyaltyPointsRedeemed: number;
   shipping: number;
   tax: number;
   taxRatePercent: number;
@@ -129,6 +142,17 @@ function OrderSummary({
             <span>−{formatCurrency(giftCardAmount)}</span>
           </div>
         )}
+        {loyaltyDiscountAmount > 0 && (
+          <div className="flex justify-between text-emerald-600">
+            <span className="flex items-center gap-1.5">
+              Rewards
+              <span className="text-xs bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded font-mono">
+                {loyaltyPointsRedeemed} pts
+              </span>
+            </span>
+            <span>−{formatCurrency(loyaltyDiscountAmount)}</span>
+          </div>
+        )}
         <div className="flex justify-between text-[#666]">
           <span>Shipping</span>
           <span>{shipping === 0 ? <span className="text-emerald-600 font-medium">Free</span> : formatCurrency(shipping)}</span>
@@ -144,6 +168,12 @@ function OrderSummary({
             <span>—</span>
           </div>
         )}
+        {pointsForSubtotal(subtotal) > 0 ? (
+          <div className="flex justify-between text-[#1b2a4a]">
+            <span>Points you&apos;ll earn</span>
+            <span className="font-medium">+{pointsForSubtotal(subtotal)} pts</span>
+          </div>
+        ) : null}
         <div className="flex justify-between font-bold text-[#1b2a4a] text-base border-t border-[#e5e0d8] pt-3 mt-1">
           <span>Estimated Total</span>
           <span>{formatCurrency(total)}</span>
@@ -155,7 +185,11 @@ function OrderSummary({
 
 // ── Main Checkout Form ─────────────────────────────────────────────────────────
 function CheckoutForm() {
-  const { customer: loggedInCustomer, googleAuthEnabled } = useLoaderData<typeof loader>();
+  const {
+    customer: loggedInCustomer,
+    googleAuthEnabled,
+    loyaltyPoints,
+  } = useLoaderData<typeof loader>();
   const checkoutLayout = useRouteLoaderData("routes/checkout-layout") as
     | { taxRatePercent?: number }
     | undefined;
@@ -203,6 +237,11 @@ function CheckoutForm() {
   const [giftCardMessage, setGiftCardMessage] = useState<string | null>(null);
   const [isApplyingPromo, setIsApplyingPromo] = useState(false);
   const [isApplyingGiftCard, setIsApplyingGiftCard] = useState(false);
+  const [redeemLoyalty, setRedeemLoyalty] = useState(false);
+  const [loyaltyPointsRedeemed, setLoyaltyPointsRedeemed] = useState(0);
+  const [loyaltyDiscountAmount, setLoyaltyDiscountAmount] = useState(0);
+  const [loyaltyMessage, setLoyaltyMessage] = useState<string | null>(null);
+  const [isApplyingLoyalty, setIsApplyingLoyalty] = useState(false);
   const [accountChoice, setAccountChoice] = useState<"guest" | "login" | "register">(
     isLoggedIn ? "login" : "guest"
   );
@@ -215,13 +254,22 @@ function CheckoutForm() {
 
   const subtotal = typedCartItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
   const shipping = 0;
-  const merchandise = Math.max(0, subtotal - discountAmount);
-  const tax = computeTaxAmount(merchandise + shipping - giftCardAmount, taxRatePercent);
-  const total = Math.max(0, merchandise + shipping - giftCardAmount + tax);
+  const merchandise = Math.max(
+    0,
+    subtotal - discountAmount - loyaltyDiscountAmount - giftCardAmount
+  );
+  const tax = computeTaxAmount(merchandise + shipping, taxRatePercent);
+  const total = Math.max(0, merchandise + shipping + tax);
+  const loyaltyPreview = redeemProgress(loyaltyPoints);
+  const previewRedeemPts = maxRedeemablePoints(
+    loyaltyPoints,
+    Math.max(0, subtotal - discountAmount) + shipping
+  );
 
   async function quoteCodes(opts: {
     promo?: string;
     giftCard?: string;
+    redeemLoyalty?: boolean;
   }): Promise<{
     ok: boolean;
     error?: string;
@@ -230,11 +278,14 @@ function CheckoutForm() {
     giftCardAmount?: number;
     promoCode?: string;
     giftCardCode?: string;
+    loyaltyPointsRedeemed?: number;
+    loyaltyDiscountAmount?: number;
   }> {
     const formData = new FormData();
     formData.append("cart", JSON.stringify(typedCartItems));
     formData.append("discountCode", opts.promo ?? "");
     formData.append("giftCardCode", opts.giftCard ?? "");
+    if (opts.redeemLoyalty) formData.append("redeemLoyalty", "1");
     const response = await fetch("/api/checkout/quote", {
       method: "POST",
       body: formData,
@@ -249,6 +300,8 @@ function CheckoutForm() {
       giftCardAmount?: number;
       promoCode?: string;
       giftCardCode?: string;
+      loyaltyPointsRedeemed?: number;
+      loyaltyDiscountAmount?: number;
     } | null = null;
     try {
       result = await response.json();
@@ -268,7 +321,57 @@ function CheckoutForm() {
       giftCardAmount: result.giftCardAmount ?? 0,
       promoCode: result.promoCode ?? "",
       giftCardCode: result.giftCardCode ?? "",
+      loyaltyPointsRedeemed: result.loyaltyPointsRedeemed ?? 0,
+      loyaltyDiscountAmount: result.loyaltyDiscountAmount ?? 0,
     };
+  }
+
+  async function handleApplyLoyalty() {
+    if (!isLoggedIn) {
+      setLoyaltyMessage("Sign in to use loyalty points.");
+      return;
+    }
+    if (loyaltyPoints < MIN_REDEEM_POINTS) {
+      setLoyaltyMessage(`Reach ${MIN_REDEEM_POINTS} points to unlock rewards.`);
+      return;
+    }
+    setIsApplyingLoyalty(true);
+    setLoyaltyMessage(null);
+    setError(null);
+    try {
+      const result = await quoteCodes({
+        promo: appliedPromoCode || undefined,
+        giftCard: appliedGiftCardCode || undefined,
+        redeemLoyalty: true,
+      });
+      if (!result.ok) {
+        setRedeemLoyalty(false);
+        setLoyaltyPointsRedeemed(0);
+        setLoyaltyDiscountAmount(0);
+        setLoyaltyMessage(
+          result.fieldErrors?.loyalty || result.error || "Could not apply points."
+        );
+        return;
+      }
+      setRedeemLoyalty(true);
+      setLoyaltyPointsRedeemed(result.loyaltyPointsRedeemed ?? 0);
+      setLoyaltyDiscountAmount(result.loyaltyDiscountAmount ?? 0);
+      if (result.giftCardCode) {
+        setGiftCardAmount(result.giftCardAmount ?? 0);
+        setAppliedGiftCardCode(result.giftCardCode);
+      }
+      if (result.promoCode) {
+        setDiscountAmount(result.discountAmount ?? 0);
+        setAppliedPromoCode(result.promoCode);
+      }
+      setLoyaltyMessage(
+        `Applied ${result.loyaltyPointsRedeemed ?? 0} pts (−${formatCurrency(result.loyaltyDiscountAmount ?? 0)})`
+      );
+    } catch {
+      setLoyaltyMessage("Unable to apply points. Try again.");
+    } finally {
+      setIsApplyingLoyalty(false);
+    }
   }
 
   async function handleApplyPromo() {
@@ -284,6 +387,7 @@ function CheckoutForm() {
       const result = await quoteCodes({
         promo: code,
         giftCard: appliedGiftCardCode || undefined,
+        redeemLoyalty,
       });
       if (!result.ok) {
         setDiscountAmount(0);
@@ -303,6 +407,8 @@ function CheckoutForm() {
         setGiftCardAmount(result.giftCardAmount ?? 0);
         setAppliedGiftCardCode(result.giftCardCode);
       }
+      setLoyaltyPointsRedeemed(result.loyaltyPointsRedeemed ?? 0);
+      setLoyaltyDiscountAmount(result.loyaltyDiscountAmount ?? 0);
       setPromoMessage(`Promo applied −${formatCurrency(result.discountAmount ?? 0)}`);
     } catch {
       setPromoMessage("Unable to apply promo code. Try again.");
@@ -324,6 +430,7 @@ function CheckoutForm() {
       const result = await quoteCodes({
         promo: appliedPromoCode || undefined,
         giftCard: code,
+        redeemLoyalty,
       });
       if (!result.ok) {
         setGiftCardAmount(0);
@@ -345,6 +452,8 @@ function CheckoutForm() {
         setDiscountAmount(result.discountAmount ?? 0);
         setAppliedPromoCode(result.promoCode);
       }
+      setLoyaltyPointsRedeemed(result.loyaltyPointsRedeemed ?? 0);
+      setLoyaltyDiscountAmount(result.loyaltyDiscountAmount ?? 0);
       setGiftCardMessage(
         `Gift card ${result.giftCardCode || code} applied −${formatCurrency(result.giftCardAmount ?? 0)}`
       );
@@ -373,6 +482,9 @@ function CheckoutForm() {
         "giftCardCode",
         giftCardsOnly ? "" : appliedGiftCardCode || giftCardCode
       );
+      if (!giftCardsOnly && redeemLoyalty) {
+        formData.append("redeemLoyalty", "1");
+      }
       // Signed-in users already have a session cookie — never re-ask for password.
       // Use "guest" for field validation only; the API attaches customerId from the session.
       formData.append("accountChoice", isLoggedIn ? "guest" : accountChoice);
@@ -719,6 +831,82 @@ function CheckoutForm() {
                     </p>
                   ) : null}
                 </div>
+
+                {isLoggedIn ? (
+                  <div className="space-y-3 border-t border-[#e5e0d8] pt-4">
+                    <div className="flex items-baseline justify-between gap-3">
+                      <p className="text-sm font-medium text-[#1b2a4a]">
+                        Loyalty points
+                      </p>
+                      <p className="text-sm tabular-nums text-[#666]">
+                        {loyaltyPoints} pts
+                      </p>
+                    </div>
+                    <div
+                      className="h-2 overflow-hidden rounded-full bg-[#e5e0d8]"
+                      role="progressbar"
+                      aria-valuenow={Math.round(loyaltyPreview.ratio * 100)}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-label="Progress toward redeemable rewards"
+                    >
+                      <div
+                        className="h-full rounded-full bg-[#1b2a4a] transition-[width] duration-500 ease-out"
+                        style={{ width: `${loyaltyPreview.ratio * 100}%` }}
+                      />
+                    </div>
+                    <p className="text-xs text-[#888]">
+                      {loyaltyPreview.unlocked
+                        ? previewRedeemPts > 0
+                          ? `Redeem up to ${previewRedeemPts} pts (−${formatCurrency(pointsToCad(previewRedeemPts))}) on this order.`
+                          : "Points unlocked — nothing left on this order to cover."
+                        : `${loyaltyPreview.remaining} pts to unlock rewards (${MIN_REDEEM_POINTS} min).`}
+                    </p>
+                    <div className="flex items-center gap-2">
+                      {redeemLoyalty && loyaltyDiscountAmount > 0 ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => {
+                            setRedeemLoyalty(false);
+                            setLoyaltyPointsRedeemed(0);
+                            setLoyaltyDiscountAmount(0);
+                            setLoyaltyMessage(null);
+                          }}
+                          className="rounded-xl border-[#d1ccc3] text-[#1b2a4a] hover:bg-[#f0ece6]"
+                        >
+                          Remove points
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={
+                            isApplyingLoyalty ||
+                            !loyaltyPreview.unlocked ||
+                            previewRedeemPts <= 0
+                          }
+                          onClick={handleApplyLoyalty}
+                          className="rounded-xl border-[#d1ccc3] text-[#1b2a4a] hover:bg-[#f0ece6] disabled:opacity-50"
+                        >
+                          {isApplyingLoyalty ? "…" : "Apply points"}
+                        </Button>
+                      )}
+                    </div>
+                    {loyaltyMessage ? (
+                      <p
+                        className={`text-xs ${
+                          redeemLoyalty && loyaltyDiscountAmount > 0
+                            ? "text-emerald-700"
+                            : "text-red-600"
+                        }`}
+                        role="status"
+                      >
+                        {loyaltyMessage}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
             </section>
           ) : null}
@@ -775,6 +963,8 @@ function CheckoutForm() {
             subtotal={subtotal}
             discountAmount={discountAmount}
             giftCardAmount={giftCardAmount}
+            loyaltyDiscountAmount={loyaltyDiscountAmount}
+            loyaltyPointsRedeemed={loyaltyPointsRedeemed}
             shipping={shipping}
             tax={tax}
             taxRatePercent={taxRatePercent}

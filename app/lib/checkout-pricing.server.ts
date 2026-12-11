@@ -9,6 +9,11 @@ import {
   resolveDiscountCode,
   resolveGiftCard,
 } from "~/lib/commerce.server";
+import {
+  maxRedeemablePoints,
+  MIN_REDEEM_POINTS,
+  pointsToCad,
+} from "~/lib/loyalty";
 import { allocatePrices, piecePrices } from "~/lib/sets";
 import { computeTaxAmount } from "~/lib/tax";
 import { loadTaxRatePercent } from "~/lib/tax.server";
@@ -54,6 +59,9 @@ export type CheckoutQuote = {
   giftCardAmount: number;
   /** Remaining gift card balance at quote time (before this redemption). */
   giftCardBalance: number;
+  loyaltyPointsRedeemed: number;
+  loyaltyDiscountAmount: number;
+  loyaltyPointsBalance: number;
   shippingCost: number;
   tax: number;
   total: number;
@@ -474,6 +482,9 @@ export async function buildCheckoutQuote(
     cartItems: unknown;
     promoCode?: string | null;
     giftCardCode?: string | null;
+    /** When true, apply the customer's redeemable loyalty balance. */
+    redeemLoyalty?: boolean;
+    customerId?: string | null;
     phase2?: ShippingInput | null;
     email?: string | null;
   }
@@ -537,6 +548,47 @@ export async function buildCheckoutQuote(
     shippingCost = 0;
   }
 
+  let loyaltyPointsBalance = 0;
+  let loyaltyPointsRedeemed = 0;
+  let loyaltyDiscountAmount = 0;
+  if (input.customerId) {
+    const customer = await db.customer.findUnique({
+      where: { id: input.customerId },
+      select: { loyaltyPoints: true },
+    });
+    loyaltyPointsBalance = customer?.loyaltyPoints ?? 0;
+  }
+
+  // Loyalty applies after promo, before gift card (whole-dollar credits).
+  if (input.redeemLoyalty) {
+    if (!input.customerId) {
+      return {
+        ok: false,
+        error: "Sign in to use loyalty points.",
+        fieldErrors: { loyalty: "Sign in to use loyalty points." },
+      };
+    }
+    if (loyaltyPointsBalance < MIN_REDEEM_POINTS) {
+      return {
+        ok: false,
+        error: `You need at least ${MIN_REDEEM_POINTS} points to redeem.`,
+        fieldErrors: {
+          loyalty: `You need at least ${MIN_REDEEM_POINTS} points to redeem.`,
+        },
+      };
+    }
+    const afterPromo = Math.max(0, subtotal - discountAmount) + shippingCost;
+    loyaltyPointsRedeemed = maxRedeemablePoints(loyaltyPointsBalance, afterPromo);
+    loyaltyDiscountAmount = pointsToCad(loyaltyPointsRedeemed);
+    if (loyaltyPointsRedeemed <= 0 || loyaltyDiscountAmount <= 0) {
+      return {
+        ok: false,
+        error: "No loyalty credit applies to this order.",
+        fieldErrors: { loyalty: "No loyalty credit applies to this order." },
+      };
+    }
+  }
+
   let giftCardAmount = 0;
   let giftCardBalance = 0;
   if (giftCardCode && hasProducts) {
@@ -546,12 +598,18 @@ export async function buildCheckoutQuote(
       return { ok: false, error: message, fieldErrors: { giftCardCode: message } };
     }
     giftCardBalance = roundMoney(Number(resolved.card.balance));
-    const merchandise = Math.max(0, subtotal - discountAmount);
-    giftCardAmount = Math.min(giftCardBalance, merchandise + shippingCost);
+    const afterLoyalty = Math.max(
+      0,
+      subtotal - discountAmount - loyaltyDiscountAmount
+    );
+    giftCardAmount = Math.min(giftCardBalance, afterLoyalty + shippingCost);
     giftCardAmount = roundMoney(giftCardAmount);
   }
 
-  const merchandise = Math.max(0, subtotal - discountAmount - giftCardAmount);
+  const merchandise = Math.max(
+    0,
+    subtotal - discountAmount - loyaltyDiscountAmount - giftCardAmount
+  );
   const taxRatePercent = await loadTaxRatePercent(db);
   const tax = computeTaxAmount(merchandise + shippingCost, taxRatePercent);
   const total = roundMoney(Math.max(0, merchandise + shippingCost + tax));
@@ -561,6 +619,8 @@ export async function buildCheckoutQuote(
     subtotal,
     discountAmount,
     giftCardAmount,
+    loyaltyPointsRedeemed,
+    loyaltyDiscountAmount,
     shippingCost,
     tax,
     total,
@@ -577,6 +637,9 @@ export async function buildCheckoutQuote(
       discountAmount: roundMoney(discountAmount),
       giftCardAmount,
       giftCardBalance,
+      loyaltyPointsRedeemed,
+      loyaltyDiscountAmount: roundMoney(loyaltyDiscountAmount),
+      loyaltyPointsBalance,
       shippingCost,
       tax,
       total,

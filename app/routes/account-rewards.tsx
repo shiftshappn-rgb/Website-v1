@@ -2,6 +2,12 @@ import { Link } from "react-router";
 import type { Route } from "./+types/account-rewards";
 import { tryDb } from "~/db.server";
 import { resolveGiftCardFromLabel } from "~/lib/gift-card.server";
+import {
+  MIN_REDEEM_POINTS,
+  POINTS_PER_CAD,
+  pointsToCad,
+  redeemProgress,
+} from "~/lib/loyalty";
 import { requireCustomer } from "~/lib/session.server";
 import { buildMeta } from "~/lib/seo";
 import { formatCurrency } from "~/lib/utils";
@@ -68,6 +74,9 @@ export async function loader({ request }: Route.LoaderArgs) {
 }
 
 export default function AccountRewards({ loaderData }: Route.ComponentProps) {
+  const progress = redeemProgress(loaderData.points);
+  const availableCredit = pointsToCad(loaderData.points);
+
   return (
     <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6 lg:px-8 lg:py-14">
       <p className="mb-4 text-sm">
@@ -78,9 +87,49 @@ export default function AccountRewards({ loaderData }: Route.ComponentProps) {
       <h1 className="font-serif text-3xl text-navy">Rewards</h1>
       <p className="mt-3 text-4xl font-medium text-navy">{loaderData.points} pts</p>
       <p className="mt-2 text-sm text-charcoal/60">
-        Earn 1 point for every dollar on a paid order. 100 points is a $1 CAD store credit —
-        ask us to apply it, or we will add checkout redemption next.
+        Earn 1 point per dollar on paid orders. {POINTS_PER_CAD} points = $1 CAD —
+        redeem at checkout once you hit {MIN_REDEEM_POINTS} points.
       </p>
+
+      <div className="mt-8 space-y-3">
+        <div className="flex items-baseline justify-between gap-3 text-sm">
+          <span className="text-charcoal/70">
+            {progress.unlocked
+              ? "Rewards unlocked"
+              : `Progress to ${MIN_REDEEM_POINTS} pts`}
+          </span>
+          <span className="tabular-nums text-navy">
+            {progress.unlocked
+              ? `${formatCurrency(availableCredit)} available`
+              : `${progress.balance} / ${progress.goal}`}
+          </span>
+        </div>
+        <div
+          className="h-2.5 overflow-hidden rounded-full bg-charcoal/10"
+          role="progressbar"
+          aria-valuenow={Math.round(progress.ratio * 100)}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-label="Loyalty redeem progress"
+        >
+          <div
+            className="h-full rounded-full bg-navy transition-[width] duration-500 ease-out"
+            style={{ width: `${progress.ratio * 100}%` }}
+          />
+        </div>
+        <p className="text-sm text-charcoal/60">
+          {progress.unlocked
+            ? "Apply points on the first checkout step — whole dollars only, capped by your order."
+            : `${progress.remaining} more points until you can redeem.`}
+        </p>
+        {progress.unlocked ? (
+          <p className="text-sm">
+            <Link to="/checkout" className="text-navy underline-offset-2 hover:underline">
+              Go to checkout
+            </Link>
+          </p>
+        ) : null}
+      </div>
 
       <section className="mt-12">
         <h2 className="font-serif text-xl text-navy">Gift cards for you</h2>

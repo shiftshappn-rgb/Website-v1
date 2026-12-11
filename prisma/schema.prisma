@@ -366,6 +366,8 @@ model Order {
   currency              String      @default("CAD")
   discountAmount        Decimal     @db.Decimal(10, 2) @default(0)
   giftCardAmount        Decimal     @db.Decimal(10, 2) @default(0)
+  loyaltyPointsRedeemed Int         @default(0)
+  loyaltyDiscountAmount Decimal     @db.Decimal(10, 2) @default(0)
   promoCode             String?
   giftCardCode          String?
   idempotencyKey        String?     @unique
