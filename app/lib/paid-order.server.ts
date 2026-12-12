@@ -2,6 +2,10 @@ import { randomInt } from "node:crypto";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { runWithDbTransaction } from "~/db.server";
 import { reserveVariantStockAtomic } from "~/lib/checkout-pricing.server";
+import {
+  formatDeliveryDateLabel,
+  prismaDateToIso,
+} from "~/lib/delivery-schedule";
 import { sendOrderConfirmationEmail } from "~/lib/email.server";
 import { resolveReviewTargetsFromOrder } from "~/lib/review-targets.server";
 import { groupOrderLines } from "~/lib/order-line-groups";
@@ -192,9 +196,49 @@ export async function recordPaidOrder(db: Db, input: RecordPaidOrderInput) {
   }
 }
 
+function formatClockTime(time: string) {
+  const [h, m] = time.split(":").map(Number);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return time;
+  const period = h >= 12 ? "PM" : "AM";
+  const hour = h % 12 || 12;
+  return `${hour}:${String(m).padStart(2, "0")} ${period}`;
+}
+
 function timeWindowLabel(slot: { label: string; startTime: string; endTime: string } | null) {
   if (!slot) return null;
-  return `${slot.label} (${slot.startTime}–${slot.endTime})`;
+  return `${slot.label} (${formatClockTime(slot.startTime)} – ${formatClockTime(slot.endTime)})`;
+}
+
+function shippingMethodLabel(method: string | null | undefined) {
+  switch (method) {
+    case "hospital_free":
+      return "Free Shift Drop";
+    case "express":
+      return "Express shipping";
+    case "standard":
+      return "Standard shipping";
+    default:
+      return method?.trim() || null;
+  }
+}
+
+function readShippingAddress(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const addr = value as Record<string, unknown>;
+  const pick = (key: string) => {
+    const raw = addr[key];
+    return typeof raw === "string" && raw.trim() ? raw.trim() : null;
+  };
+  return {
+    name: pick("name"),
+    line1: pick("line1"),
+    line2: pick("line2"),
+    city: pick("city"),
+    province: pick("province"),
+    postalCode: pick("postalCode"),
+    country: pick("country"),
+    phone: pick("phone"),
+  };
 }
 
 /**
@@ -265,6 +309,13 @@ export async function deliverOrderConfirmation(db: Db, orderId: string) {
   try {
     const reviewTargets = await resolveReviewTargetsFromOrder(db, order.items);
 
+    const deliveryDateIso = isGiftCardsOnly
+      ? null
+      : prismaDateToIso(order.deliveryDate);
+    const shippingAddress = isGiftCardsOnly
+      ? null
+      : readShippingAddress(order.shippingAddress);
+
     const sent = await sendOrderConfirmationEmail({
       to: order.email,
       orderNumber: order.orderNumber,
@@ -273,7 +324,14 @@ export async function deliverOrderConfirmation(db: Db, orderId: string) {
       taxAmount: Number(order.tax),
       deliveryCode: isGiftCardsOnly ? null : order.deliveryCode,
       siteName: isGiftCardsOnly ? null : order.deliveryLocation?.name ?? null,
+      deliveryDate: deliveryDateIso
+        ? formatDeliveryDateLabel(deliveryDateIso)
+        : null,
       timeWindow: isGiftCardsOnly ? null : timeWindowLabel(order.deliveryTimeSlot),
+      shippingMethod: isGiftCardsOnly
+        ? null
+        : shippingMethodLabel(order.shippingMethod),
+      shippingAddress,
       handover: isGiftCardsOnly
         ? "Your e-gift card code(s) are on the way by email. Redeem them at checkout anytime."
         : isDrop

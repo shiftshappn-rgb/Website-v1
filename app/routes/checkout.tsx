@@ -218,7 +218,8 @@ function CheckoutForm() {
   const [isHydrated, setIsHydrated] = useState(false);
   const isLoggedIn = !!loggedInCustomer;
   useEffect(() => {
-    restoreCartAfterPersistHydration();
+    // Mid-checkout only: recover lines if the shop cart store was wiped.
+    restoreCartAfterPersistHydration({ allowCheckoutRestore: true });
     setIsHydrated(true);
   }, []);
 

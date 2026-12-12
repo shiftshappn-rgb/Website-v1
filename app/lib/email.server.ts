@@ -204,7 +204,10 @@ export async function sendOrderConfirmationEmail({
   deliveryCode,
   items,
   siteName,
+  deliveryDate,
   timeWindow,
+  shippingMethod,
+  shippingAddress,
   handover,
   reviewTargets,
 }: {
@@ -217,7 +220,19 @@ export async function sendOrderConfirmationEmail({
   deliveryCode?: string | null;
   items: Array<{ name: string; quantity: number; price: string }>;
   siteName?: string | null;
+  deliveryDate?: string | null;
   timeWindow?: string | null;
+  shippingMethod?: string | null;
+  shippingAddress?: {
+    name?: string | null;
+    line1?: string | null;
+    line2?: string | null;
+    city?: string | null;
+    province?: string | null;
+    postalCode?: string | null;
+    country?: string | null;
+    phone?: string | null;
+  } | null;
   handover?: string | null;
   reviewTargets?: Array<{ label: string; href: string }>;
 }): Promise<boolean> {
@@ -228,13 +243,62 @@ export async function sendOrderConfirmationEmail({
     )
     .join("");
 
-  const safeSite = siteName ? escapeHtml(siteName) : "";
-  const safeWindow = timeWindow ? escapeHtml(timeWindow) : "";
-  const dropHtml =
-    safeSite || safeWindow
-      ? `<p style="margin:0 0 8px"><strong>Shift drop</strong></p>
-         ${safeSite ? `<p style="margin:0 0 4px">${safeSite}</p>` : ""}
-         ${safeWindow ? `<p style="margin:0 0 12px">${safeWindow}</p>` : ""}`
+  const detailRows: string[] = [];
+  if (siteName) {
+    detailRows.push(
+      `<tr><td style="padding:6px 0;color:#666;vertical-align:top;width:120px">Location</td><td style="padding:6px 0;color:#1C2B36">${escapeHtml(siteName)}</td></tr>`
+    );
+  }
+  if (deliveryDate) {
+    detailRows.push(
+      `<tr><td style="padding:6px 0;color:#666;vertical-align:top">Date</td><td style="padding:6px 0;color:#1C2B36">${escapeHtml(deliveryDate)}</td></tr>`
+    );
+  }
+  if (timeWindow) {
+    detailRows.push(
+      `<tr><td style="padding:6px 0;color:#666;vertical-align:top">Time slot</td><td style="padding:6px 0;color:#1C2B36">${escapeHtml(timeWindow)}</td></tr>`
+    );
+  }
+  if (shippingMethod) {
+    detailRows.push(
+      `<tr><td style="padding:6px 0;color:#666;vertical-align:top">Method</td><td style="padding:6px 0;color:#1C2B36">${escapeHtml(shippingMethod)}</td></tr>`
+    );
+  }
+
+  const addressLines: string[] = [];
+  if (shippingAddress) {
+    if (shippingAddress.name) addressLines.push(escapeHtml(shippingAddress.name));
+    const street = [shippingAddress.line1, shippingAddress.line2]
+      .filter(Boolean)
+      .map((part) => escapeHtml(String(part)))
+      .join(", ");
+    if (street) addressLines.push(street);
+    const cityLine = [
+      shippingAddress.city,
+      shippingAddress.province,
+      shippingAddress.postalCode,
+    ]
+      .filter(Boolean)
+      .map((part) => escapeHtml(String(part)))
+      .join(", ");
+    if (cityLine) addressLines.push(cityLine);
+    if (shippingAddress.country) addressLines.push(escapeHtml(shippingAddress.country));
+    if (shippingAddress.phone) {
+      addressLines.push(`Phone: ${escapeHtml(shippingAddress.phone)}`);
+    }
+  }
+  if (addressLines.length > 0) {
+    detailRows.push(
+      `<tr><td style="padding:6px 0;color:#666;vertical-align:top">Address</td><td style="padding:6px 0;color:#1C2B36">${addressLines.join("<br/>")}</td></tr>`
+    );
+  }
+
+  const deliveryDetailsHtml =
+    detailRows.length > 0
+      ? `<div style="margin:24px 0;padding:20px;background:#F6F1E9;border-radius:12px">
+          <p style="margin:0 0 12px;font-size:13px;font-weight:600;color:#1D4E78;letter-spacing:0.04em;text-transform:uppercase">Delivery details</p>
+          <table style="width:100%;border-collapse:collapse;font-size:14px">${detailRows.join("")}</table>
+        </div>`
       : "";
 
   const handoverHtml = handover
@@ -284,7 +348,7 @@ export async function sendOrderConfirmationEmail({
       <div style="font-family:sans-serif;max-width:600px;margin:0 auto;color:#1C2B36">
         <h1 style="color:#1D4E78;font-family:serif">Order ${escapeHtml(orderNumber)}</h1>
         <p>Your order is confirmed.</p>
-        ${dropHtml}
+        ${deliveryDetailsHtml}
         ${handoverHtml}
         ${deliveryCodeHtml}
         <table style="width:100%;border-collapse:collapse;margin:24px 0">

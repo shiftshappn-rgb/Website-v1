@@ -375,19 +375,101 @@ export const useCart = create<CartState>()(
 
 const CHECKOUT_STORAGE_KEY = "shiftshappn-checkout";
 
-function readCheckoutSessionItems(): CartItem[] {
-  if (typeof window === "undefined") return [];
+type CheckoutSessionBlob = {
+  cartItems?: unknown;
+  phase?: number;
+  phase1?: unknown;
+  phase2?: unknown;
+  phase3?: unknown;
+  [key: string]: unknown;
+};
+
+function readCheckoutSession(): CheckoutSessionBlob | null {
+  if (typeof window === "undefined") return null;
   try {
     const raw = sessionStorage.getItem(CHECKOUT_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as { cartItems?: unknown };
-    return sanitizeCartItems(parsed.cartItems) as CartItem[];
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as CheckoutSessionBlob;
+    return parsed && typeof parsed === "object" ? parsed : null;
   } catch {
-    return [];
+    return null;
   }
 }
 
-/** If the shop cart was wiped but checkout still has lines, put them back. */
+function readCheckoutSessionItems(): CartItem[] {
+  const parsed = readCheckoutSession();
+  if (!parsed) return [];
+  return sanitizeCartItems(parsed.cartItems) as CartItem[];
+}
+
+/**
+ * Keep in-progress checkout cartItems aligned with the shop cart so removals
+ * cannot be resurrected from a stale sessionStorage snapshot.
+ */
+export function syncCheckoutSessionCart(items: CartItem[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    const existing = readCheckoutSession() ?? {
+      phase: 1,
+      phase1: null,
+      phase2: null,
+      phase3: null,
+      cartItems: [],
+    };
+    const nextItems = sanitizeCartItems(items) as CartItem[];
+    const next: CheckoutSessionBlob = {
+      ...existing,
+      cartItems: nextItems,
+    };
+    // Empty cart invalidates downstream checkout steps that assumed old lines.
+    if (nextItems.length === 0) {
+      next.phase = 1;
+      next.phase1 = null;
+      next.phase2 = null;
+      next.phase3 = null;
+    }
+    sessionStorage.setItem(CHECKOUT_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // ignore quota / private-mode errors
+  }
+}
+
+let checkoutCartSyncBound = false;
+
+/**
+ * Subscribe once so every cart mutation updates checkout sessionStorage.
+ * Waits for persist hydration so we never overwrite a checkout snapshot with [].
+ */
+export function bindCheckoutCartSync(): void {
+  if (typeof window === "undefined" || checkoutCartSyncBound) return;
+  checkoutCartSyncBound = true;
+
+  const attach = () => {
+    let prev = useCart.getState().items;
+    syncCheckoutSessionCart(prev);
+    useCart.subscribe((state) => {
+      if (state.items === prev) return;
+      prev = state.items;
+      syncCheckoutSessionCart(state.items);
+    });
+  };
+
+  const api = useCart.persist;
+  if (api.hasHydrated()) {
+    attach();
+    return;
+  }
+  const unsub = api.onFinishHydration(() => {
+    attach();
+    unsub();
+  });
+}
+
+/**
+ * Only for checkout pages: if the shop cart store is empty after hydration but
+ * an in-progress checkout still has lines, restore them so the customer can finish.
+ * Do not call this from the storefront cart drawer.
+ */
 export function restoreCartFromCheckoutSession(): boolean {
   if (typeof window === "undefined") return false;
   const cart = useCart.getState();
@@ -398,13 +480,21 @@ export function restoreCartFromCheckoutSession(): boolean {
   return true;
 }
 
-/** Wait for localStorage rehydration, then restore from checkout if still empty. */
-export function restoreCartAfterPersistHydration(): void {
+/** Wait for localStorage rehydration, then optionally restore from checkout. */
+export function restoreCartAfterPersistHydration(options?: {
+  /** When true, may pull lines from checkout session if shop cart is empty. */
+  allowCheckoutRestore?: boolean;
+}): void {
   if (typeof window === "undefined") return;
+  const allowCheckoutRestore = options?.allowCheckoutRestore === true;
   const api = useCart.persist;
+
   const run = () => {
-    restoreCartFromCheckoutSession();
+    // Restore before binding sync so an empty pre-hydrate cart cannot wipe checkout.
+    if (allowCheckoutRestore) restoreCartFromCheckoutSession();
+    bindCheckoutCartSync();
   };
+
   if (api.hasHydrated()) {
     run();
     return;

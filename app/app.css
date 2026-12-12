@@ -1,4 +1,8 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
 
 @theme {
   --font-sans: "Outfit", ui-sans-serif, system-ui, sans-serif;
@@ -622,4 +626,27 @@ h1, h2 {
   [class*="animate-border-beam"]::after {
     animation: none !important;
   }
+}
+
+/* shadcn semantic tokens — mapped to brand palette */
+:root {
+  --background: var(--color-cream);
+  --foreground: var(--color-charcoal);
+  --card: #ffffff;
+  --card-foreground: var(--color-charcoal);
+  --popover: #ffffff;
+  --popover-foreground: var(--color-charcoal);
+  --primary: var(--color-navy);
+  --primary-foreground: #ffffff;
+  --secondary: var(--color-stone);
+  --secondary-foreground: var(--color-charcoal);
+  --muted: var(--color-sand);
+  --muted-foreground: color-mix(in oklab, var(--color-charcoal) 55%, white);
+  --accent: var(--color-sand);
+  --accent-foreground: var(--color-navy);
+  --destructive: #b42318;
+  --border: color-mix(in oklab, var(--color-charcoal) 12%, white);
+  --input: color-mix(in oklab, var(--color-charcoal) 18%, white);
+  --ring: var(--color-navy);
+  --radius: 0.5rem;
 }
