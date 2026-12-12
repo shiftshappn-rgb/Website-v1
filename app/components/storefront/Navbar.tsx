@@ -222,7 +222,7 @@ export function Navbar({
   const overlay = isHome && !scrolled;
 
   useEffect(() => {
-    restoreCartAfterPersistHydration();
+    restoreCartAfterPersistHydration({ allowCheckoutRestore: false });
     setIsHydrated(true);
     function onScroll() {
       setScrolled(window.scrollY > 48);

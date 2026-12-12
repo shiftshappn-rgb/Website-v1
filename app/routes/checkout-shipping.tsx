@@ -3,8 +3,40 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Route } from "./+types/checkout-shipping";
 import { useCheckout } from "~/lib/checkout-context";
 import { cn, formatCurrency } from "~/lib/utils";
+import { Alert, AlertDescription } from "~/components/ui/alert";
+import { Badge } from "~/components/ui/shadcn-badge";
 import { Button } from "~/components/ui/shadcn-button";
-import { Input as ShadInput } from "~/components/ui/shadcn-input";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "~/components/ui/card";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "~/components/ui/collapsible";
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+  FieldTitle,
+} from "~/components/ui/field";
+import { Input } from "~/components/ui/shadcn-input";
+import {
+  NativeSelect,
+  NativeSelectOption,
+} from "~/components/ui/native-select";
+import { RadioGroup, RadioGroupItem } from "~/components/ui/radio-group";
+import { Separator } from "~/components/ui/separator";
+import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import { tryDb } from "~/db.server";
 import {
   eligibleDeliveryDates,
@@ -16,14 +48,15 @@ import { getCustomer } from "~/lib/session.server";
 import type { LocationType } from "@prisma/client";
 import { CA_PROVINCES } from "~/lib/validation";
 import {
-  Building2,
-  Check,
+  ChevronDown,
+  CircleAlert,
   Hospital,
   Lock,
   Mail,
   Package,
   Phone,
   RotateCcw,
+  Search,
 } from "lucide-react";
 
 type DeliveryLocationData = {
@@ -99,78 +132,51 @@ export async function loader({ request }: Route.LoaderArgs) {
   };
 }
 
-function LocationCard({
-  location,
-  selected,
-  onSelect,
-}: {
-  location: DeliveryLocationData;
-  selected: boolean;
-  onSelect: () => void;
-}) {
+function LocationOption({ location }: { location: DeliveryLocationData }) {
   return (
-    <button
-      type="button"
-      onClick={onSelect}
-      aria-pressed={selected}
-      className={cn(
-        "w-full min-h-14 text-left rounded-xl border-2 px-4 py-3.5 transition-all duration-200",
-        selected
-          ? "border-[#1b2a4a] bg-[#1b2a4a]/[0.04] shadow-sm"
-          : "border-[#e5e0d8] bg-white hover:border-[#1b2a4a]/40 hover:shadow-sm"
-      )}
-    >
-      <div className="flex items-start gap-3">
-        <div
-          className={cn(
-            "mt-0.5 size-5 shrink-0 rounded-full border-2 flex items-center justify-center transition-all",
-            selected ? "border-[#1b2a4a] bg-[#1b2a4a]" : "border-[#ccc] bg-white"
-          )}
-        >
-          {selected ? <Check className="size-3 text-white" strokeWidth={3} aria-hidden /> : null}
-        </div>
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold leading-snug text-[#1b2a4a]">{location.name}</p>
-          <p className="mt-0.5 text-xs leading-relaxed text-[#666]">
+    <FieldLabel className="rounded-xl border border-input p-3.5 has-data-checked:border-primary has-data-checked:bg-primary/5">
+      <Field orientation="horizontal" className="items-start">
+        <RadioGroupItem value={location.id} className="mt-0.5" />
+        <FieldContent className="min-w-0">
+          <FieldTitle className="text-primary">{location.name}</FieldTitle>
+          <FieldDescription>
             {location.line1}
             {location.line2 ? `, ${location.line2}` : ""}
             {location.city ? `, ${location.city}` : ""}
             {location.postalCode ? ` ${location.postalCode}` : ""}
-          </p>
+          </FieldDescription>
           {location.freeDelivery ? (
-            <span className="mt-2 inline-flex items-center text-[11px] font-semibold text-emerald-700">
+            <Badge variant="secondary" className="mt-2 w-fit">
               Free Shift Drop
-            </span>
+            </Badge>
           ) : null}
-        </div>
-      </div>
-    </button>
+        </FieldContent>
+      </Field>
+    </FieldLabel>
   );
 }
 
-function SectionHeader({
+function SectionCardHeader({
   icon: Icon,
   title,
   subtitle,
-  accent,
 }: {
   icon: typeof Hospital;
   title: string;
   subtitle?: string;
-  accent?: string;
 }) {
   return (
-    <div className="flex items-start gap-3 border-b border-[#e5e0d8] px-5 py-4 sm:px-6">
-      <span className="mt-0.5 inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-[#f0ece6] text-[#1b2a4a]">
-        <Icon className="size-4" strokeWidth={1.75} aria-hidden />
-      </span>
-      <div className="min-w-0">
-        <h3 className="text-sm font-semibold text-[#1b2a4a]">{title}</h3>
-        {subtitle ? (
-          <p className={cn("mt-0.5 text-xs", accent ?? "text-[#888]")}>{subtitle}</p>
-        ) : null}
+    <CardHeader className="border-b">
+      <div className="flex items-start gap-3">
+        <span className="mt-0.5 inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-primary">
+          <Icon strokeWidth={1.75} aria-hidden />
+        </span>
+        <div className="min-w-0">
+          <CardTitle className="font-semibold text-primary">{title}</CardTitle>
+          {subtitle ? <CardDescription>{subtitle}</CardDescription> : null}
+        </div>
       </div>
-    </div>
+    </CardHeader>
   );
 }
 
@@ -184,6 +190,9 @@ export default function CheckoutPhase2() {
   const clinics = locations.filter((l) => l.type === "clinic");
   const defaultAddress = savedAddresses.find((a) => a.isDefault) ?? savedAddresses[0];
 
+  const [deliveryMode, setDeliveryMode] = useState<"shift-drop" | "ship" | null>(null);
+  const [browsingSites, setBrowsingSites] = useState(true);
+  const [locationQuery, setLocationQuery] = useState("");
   const [selectedLocationId, setSelectedLocationId] = useState<string | null>(null);
   const [selectedDeliveryDate, setSelectedDeliveryDate] = useState<string>("");
   const [selectedTimeSlot, setSelectedTimeSlot] = useState<string | null>(null);
@@ -209,6 +218,28 @@ export default function CheckoutPhase2() {
     selectedLocation?.type === "hospital" || selectedLocation?.type === "clinic";
   const isOther = selectedLocationId === "other-custom";
 
+  const locationNeedle = locationQuery.trim().toLowerCase();
+  const filteredHospitals = useMemo(() => {
+    if (!locationNeedle) return hospitals;
+    return hospitals.filter(
+      (loc) =>
+        loc.name.toLowerCase().includes(locationNeedle) ||
+        loc.city.toLowerCase().includes(locationNeedle) ||
+        loc.line1.toLowerCase().includes(locationNeedle) ||
+        (loc.postalCode ?? "").toLowerCase().includes(locationNeedle)
+    );
+  }, [hospitals, locationNeedle]);
+  const filteredClinics = useMemo(() => {
+    if (!locationNeedle) return clinics;
+    return clinics.filter(
+      (loc) =>
+        loc.name.toLowerCase().includes(locationNeedle) ||
+        loc.city.toLowerCase().includes(locationNeedle) ||
+        loc.line1.toLowerCase().includes(locationNeedle) ||
+        (loc.postalCode ?? "").toLowerCase().includes(locationNeedle)
+    );
+  }, [clinics, locationNeedle]);
+
   const eligibleDates = useMemo(
     () =>
       selectedLocation && isHospitalOrClinic
@@ -224,6 +255,7 @@ export default function CheckoutPhase2() {
     [selectedLocation, selectedDeliveryDate]
   );
   const formTopRef = useRef<HTMLDivElement>(null);
+  const scheduleRef = useRef<HTMLDivElement>(null);
   const phoneInputRef = useRef<HTMLInputElement>(null);
 
   function selectLocation(id: string) {
@@ -235,10 +267,40 @@ export default function CheckoutPhase2() {
     if (loc && (loc.type === "hospital" || loc.type === "clinic")) {
       const nextDates = eligibleDeliveryDates(loc.timeSlots);
       setSelectedDeliveryDate(nextDates[0] ?? "");
+      setBrowsingSites(false);
+      setDeliveryMode("shift-drop");
     } else {
       setSelectedDeliveryDate("");
+      if (id === "other-custom") {
+        setDeliveryMode("ship");
+        setBrowsingSites(false);
+      }
     }
   }
+
+  function chooseDeliveryMode(mode: "shift-drop" | "ship") {
+    setDeliveryMode(mode);
+    setError(null);
+    setFieldErrors({});
+    setLocationQuery("");
+    if (mode === "ship") {
+      selectLocation("other-custom");
+      return;
+    }
+    setSelectedLocationId(null);
+    setSelectedDeliveryDate("");
+    setSelectedTimeSlot(null);
+    setBrowsingSites(true);
+  }
+
+  useEffect(() => {
+    if (!isHospitalOrClinic || browsingSites) return;
+    const id = window.setTimeout(() => {
+      scheduleRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      phoneInputRef.current?.focus({ preventScroll: true });
+    }, 80);
+    return () => window.clearTimeout(id);
+  }, [isHospitalOrClinic, browsingSites, selectedLocationId]);
 
   useEffect(() => {
     if (!error && Object.keys(fieldErrors).length === 0) return;
@@ -478,7 +540,7 @@ export default function CheckoutPhase2() {
   if (!hydrated) {
     return (
       <div className="flex items-center justify-center py-24">
-        <svg className="size-6 animate-spin text-[#1b2a4a]" fill="none" viewBox="0 0 24 24">
+        <svg className="size-6 animate-spin text-primary" fill="none" viewBox="0 0 24 24">
           <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
           <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
         </svg>
@@ -488,348 +550,189 @@ export default function CheckoutPhase2() {
 
   if (!phase1) {
     return (
-      <div className="text-center py-16">
-        <p className="text-[#888] mb-4">Please complete the previous step first.</p>
-        <Button asChild className="bg-[#1b2a4a] text-white rounded-full px-8">
+      <div className="flex flex-col items-center gap-4 py-16 text-center">
+        <p className="text-muted-foreground">Please complete the previous step first.</p>
+        <Button asChild variant="default">
           <Link to="/checkout">Go to Cart</Link>
         </Button>
       </div>
     );
   }
 
-  return (
-    <div className="grid items-start gap-8 pb-28 lg:grid-cols-[1fr_340px] lg:pb-0">
-      <div ref={formTopRef} className="space-y-5">
-        <div>
-          <h2 className="font-serif text-2xl tracking-tight text-[#1b2a4a]">
-            Where should we deliver?
-          </h2>
-          <p className="mt-1 text-sm text-[#666]">
-            {isGiftCardsOnly
-              ? "Gift cards are digital — no address needed."
-              : "Pick a Shift Drop site or enter a shipping address."}
-          </p>
-        </div>
+  const lockedPhase1 = phase1;
+  const shippingLabel =
+    isGiftCardsOnly || isHospitalOrClinic || shippingCost === 0
+      ? "Free"
+      : shippingMethod === "express"
+        ? "$15.00"
+        : "$9.95";
+  const shippingIsFree = isGiftCardsOnly || isHospitalOrClinic || shippingCost === 0;
+  const earnPts = pointsForOrderEarn({
+    subtotal: lockedPhase1.subtotal ?? 0,
+    discountAmount,
+    giftCardAmount,
+    loyaltyDiscountAmount: lockedPhase1.loyaltyDiscountAmount ?? 0,
+  });
+  const selectedSlot = availableTimeSlots.find((s) => s.id === selectedTimeSlot);
 
-        {!isGiftCardsOnly && phase1.hasProducts && (
-          <>
-            {hospitals.length > 0 && (
-              <section className="overflow-hidden rounded-2xl border border-[#e5e0d8] bg-white">
-                <SectionHeader
-                  icon={Hospital}
-                  title="Hospitals"
-                  subtitle="Free Shift Drop"
-                  accent="text-emerald-700 font-medium"
-                />
-                <div className="space-y-2 p-4">
-                  {hospitals.map((loc) => (
-                    <LocationCard
-                      key={loc.id}
-                      location={loc}
-                      selected={selectedLocationId === loc.id}
-                      onSelect={() => selectLocation(loc.id)}
-                    />
-                  ))}
-                </div>
-              </section>
-            )}
+  const shippingMethodOptions = [
+    {
+      id: "standard" as const,
+      label: "Standard",
+      price: (phase1.subtotal ?? 0) >= 100 ? "Free" : "$9.95",
+      eta: "3–5 days",
+    },
+    {
+      id: "express" as const,
+      label: "Express",
+      price: "$15.00",
+      eta: "1–2 days",
+    },
+  ];
 
-            {clinics.length > 0 && (
-              <section className="overflow-hidden rounded-2xl border border-[#e5e0d8] bg-white">
-                <SectionHeader
-                  icon={Building2}
-                  title="Clinics"
-                  subtitle="Free Shift Drop"
-                  accent="text-emerald-700 font-medium"
-                />
-                <div className="space-y-2 p-4">
-                  {clinics.map((loc) => (
-                    <LocationCard
-                      key={loc.id}
-                      location={loc}
-                      selected={selectedLocationId === loc.id}
-                      onSelect={() => selectLocation(loc.id)}
-                    />
-                  ))}
-                </div>
-              </section>
-            )}
-
-            <section className="overflow-hidden rounded-2xl border border-[#e5e0d8] bg-white">
-              <SectionHeader
-                icon={Package}
-                title="Ship to an address"
-                subtitle="Standard or express rates apply"
-              />
-              <div className="p-4">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedLocationId("other-custom");
-                    setSelectedTimeSlot(null);
-                    setSelectedDeliveryDate("");
-                  }}
-                  className={cn(
-                    "w-full text-left rounded-xl border-2 px-4 py-3.5 transition-all duration-200",
-                    selectedLocationId === "other-custom"
-                      ? "border-[#1b2a4a] bg-[#1b2a4a]/[0.04]"
-                      : "border-[#e5e0d8] bg-white hover:border-[#1b2a4a]/40"
-                  )}
-                >
-                  <div className="flex items-center gap-3">
-                    <div
-                      className={cn(
-                        "size-4 rounded-full border-2 flex items-center justify-center",
-                        selectedLocationId === "other-custom"
-                          ? "border-[#1b2a4a] bg-[#1b2a4a]"
-                          : "border-[#ccc]"
-                      )}
-                    >
-                      {selectedLocationId === "other-custom" && (
-                        <div className="size-1.5 rounded-full bg-white" />
-                      )}
-                    </div>
-                    <span className="text-sm font-semibold text-[#1b2a4a]">Enter a custom address</span>
-                  </div>
-                </button>
-
-                {isOther && (
-                  <div className="mt-4 space-y-3 border-t border-[#f0ece6] pt-4">
-                    {savedAddresses.length > 0 && (
-                      <div className="space-y-2 mb-4">
-                        <p className="text-xs font-semibold text-[#555] uppercase tracking-wider">
-                          Saved addresses
-                        </p>
-                        <div className="space-y-2">
-                          {savedAddresses.map((addr) => (
-                            <button
-                              key={addr.id}
-                              type="button"
-                              onClick={() => {
-                                setSelectedSavedAddressId(addr.id);
-                                setBillingLine1(addr.line1);
-                                setBillingLine2(addr.line2 ?? "");
-                                setBillingCity(addr.city);
-                                setBillingProvince(addr.province);
-                                setBillingPostal(addr.postalCode);
-                              }}
-                              className={cn(
-                                "w-full text-left rounded-xl border-2 px-4 py-3 transition-all",
-                                selectedSavedAddressId === addr.id
-                                  ? "border-[#1b2a4a] bg-[#1b2a4a]/4"
-                                  : "border-[#e5e0d8] hover:border-[#1b2a4a]/40"
-                              )}
-                            >
-                              <p className="text-sm font-medium text-[#1b2a4a]">
-                                {addr.label || "Saved address"}
-                                {addr.isDefault && (
-                                  <span className="ml-2 text-[10px] uppercase tracking-wide text-emerald-700">
-                                    Default
-                                  </span>
-                                )}
-                              </p>
-                              <p className="text-xs text-[#888] mt-0.5">
-                                {addr.line1}
-                                {addr.line2 ? `, ${addr.line2}` : ""}, {addr.city}, {addr.province}{" "}
-                                {addr.postalCode}
-                              </p>
-                            </button>
-                          ))}
-                          <button
-                            type="button"
-                            onClick={() => setSelectedSavedAddressId(null)}
-                            className={cn(
-                              "w-full text-left rounded-xl border-2 px-4 py-3 text-sm font-medium transition-all",
-                              selectedSavedAddressId === null
-                                ? "border-[#1b2a4a] bg-[#1b2a4a]/4 text-[#1b2a4a]"
-                                : "border-[#e5e0d8] text-[#666] hover:border-[#1b2a4a]/40"
-                            )}
-                          >
-                            Enter a new address
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                    <div className="grid grid-cols-2 gap-3 mb-4">
-                      {[
-                        {
-                          id: "standard" as const,
-                          label: "Standard",
-                          price: (phase1.subtotal ?? 0) >= 100 ? "Free" : "$9.95",
-                          eta: "3–5 days",
-                        },
-                        { id: "express" as const, label: "Express", price: "$15.00", eta: "1–2 days" },
-                      ].map((method) => (
-                        <button
-                          key={method.id}
-                          type="button"
-                          onClick={() => setShippingMethod(method.id)}
-                          className={cn(
-                            "rounded-xl border-2 p-3 text-left transition-all",
-                            shippingMethod === method.id
-                              ? "border-[#1b2a4a] bg-[#1b2a4a]/[0.04]"
-                              : "border-[#e5e0d8] hover:border-[#1b2a4a]/40"
-                          )}
-                        >
-                          <div className="flex items-center gap-2 mb-1">
-                            <div
-                              className={cn(
-                                "size-3.5 rounded-full border-2 flex items-center justify-center flex-shrink-0",
-                                shippingMethod === method.id
-                                  ? "border-[#1b2a4a] bg-[#1b2a4a]"
-                                  : "border-[#ccc]"
-                              )}
-                            >
-                              {shippingMethod === method.id && (
-                                <div className="size-1 rounded-full bg-white" />
-                              )}
-                            </div>
-                            <span className="text-xs font-semibold text-[#1b2a4a]">{method.label}</span>
-                          </div>
-                          <p className="text-xs font-bold text-[#1b2a4a] pl-5">{method.price}</p>
-                          <p className="text-[10px] text-[#888] pl-5">{method.eta}</p>
-                        </button>
-                      ))}
-                    </div>
-
-                    <div className="grid sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-semibold text-[#555] uppercase tracking-wider mb-1.5">
-                          Full Name *
-                        </label>
-                        <ShadInput
-                          value={billingName}
-                          onChange={(e) => setBillingName(e.target.value)}
-                          placeholder="Your name"
-                          className="border-[#d1ccc3] focus-visible:ring-[#1b2a4a] rounded-xl"
-                          required
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-semibold text-[#555] uppercase tracking-wider mb-1.5">
-                          Address Line 1 *
-                        </label>
-                        <ShadInput
-                          value={billingLine1}
-                          onChange={(e) => setBillingLine1(e.target.value)}
-                          placeholder="123 Main St"
-                          className="border-[#d1ccc3] focus-visible:ring-[#1b2a4a] rounded-xl"
-                          required
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-semibold text-[#555] uppercase tracking-wider mb-1.5">
-                          Address Line 2
-                        </label>
-                        <ShadInput
-                          value={billingLine2}
-                          onChange={(e) => setBillingLine2(e.target.value)}
-                          placeholder="Apt, Suite, etc."
-                          className="border-[#d1ccc3] focus-visible:ring-[#1b2a4a] rounded-xl"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-semibold text-[#555] uppercase tracking-wider mb-1.5">
-                          City *
-                        </label>
-                        <ShadInput
-                          value={billingCity}
-                          onChange={(e) => setBillingCity(e.target.value)}
-                          placeholder="Halifax"
-                          className="border-[#d1ccc3] focus-visible:ring-[#1b2a4a] rounded-xl"
-                          required
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-semibold text-[#555] uppercase tracking-wider mb-1.5">
-                          Province *
-                        </label>
-                        <select
-                          value={billingProvince}
-                          onChange={(e) => setBillingProvince(e.target.value)}
-                          className="flex h-10 w-full rounded-xl border border-[#d1ccc3] bg-white px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2a4a]"
-                          required
-                          aria-invalid={Boolean(fieldErrors.province)}
-                        >
-                          {CA_PROVINCES.map((code) => (
-                            <option key={code} value={code}>
-                              {code}
-                            </option>
-                          ))}
-                        </select>
-                        {fieldErrors.province ? (
-                          <p className="mt-1 text-xs text-red-600" role="alert">
-                            {fieldErrors.province}
-                          </p>
-                        ) : null}
-                      </div>
-                      <div>
-                        <label className="block text-xs font-semibold text-[#555] uppercase tracking-wider mb-1.5">
-                          Postal Code *
-                        </label>
-                        <ShadInput
-                          value={billingPostal}
-                          onChange={(e) => setBillingPostal(e.target.value)}
-                          placeholder="B3H 3A7"
-                          className="border-[#d1ccc3] focus-visible:ring-[#1b2a4a] rounded-xl"
-                          required
-                          aria-invalid={Boolean(fieldErrors.postalCode)}
-                        />
-                        {fieldErrors.postalCode ? (
-                          <p className="mt-1 text-xs text-red-600" role="alert">
-                            {fieldErrors.postalCode}
-                          </p>
-                        ) : null}
-                      </div>
-                      <div className="sm:col-span-2">
-                        <label className="block text-xs font-semibold text-[#555] uppercase tracking-wider mb-1.5">
-                          Phone *
-                        </label>
-                        <ShadInput
-                          ref={phoneInputRef}
-                          type="tel"
-                          inputMode="tel"
-                          value={billingPhone}
-                          onChange={(e) => setBillingPhone(e.target.value)}
-                          placeholder="(902) 555-0100"
-                          autoComplete="tel"
-                          className="h-12 rounded-xl border-[#d1ccc3] focus-visible:ring-[#1b2a4a]"
-                          required
-                          aria-invalid={Boolean(fieldErrors.phone)}
-                        />
-                        <p className="mt-1.5 text-xs text-[#888]">
-                          So we can reach you on delivery day — not used for marketing.
-                        </p>
-                        {fieldErrors.phone ? (
-                          <p className="mt-1 text-xs text-red-600" role="alert">
-                            {fieldErrors.phone}
-                          </p>
-                        ) : null}
-                      </div>
-                    </div>
-                  </div>
-                )}
+  function renderOrderSummary() {
+    return (
+      <div className="flex flex-col gap-4">
+        <Card>
+          <CardHeader className="border-b">
+            <CardTitle className="font-serif font-semibold text-primary">
+              Your Selection
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            <div className="flex justify-between text-muted-foreground">
+              <span>Items</span>
+              <span className="font-medium text-primary">
+                {formatCurrency(lockedPhase1.subtotal ?? 0)}
+              </span>
+            </div>
+            {discountAmount > 0 && (
+              <div className="flex justify-between gap-3 text-muted-foreground">
+                <span className="flex flex-wrap items-center gap-1.5">
+                  Discount
+                  {lockedPhase1.promoCode ? (
+                    <Badge variant="secondary" className="font-mono">
+                      {lockedPhase1.promoCode}
+                    </Badge>
+                  ) : null}
+                </span>
+                <span className="font-medium text-primary">
+                  −{formatCurrency(discountAmount)}
+                </span>
               </div>
-            </section>
-          </>
-        )}
+            )}
+            {giftCardAmount > 0 && (
+              <div className="flex justify-between gap-3 text-muted-foreground">
+                <span className="flex flex-wrap items-center gap-1.5">
+                  Gift card
+                  {giftCardCode ? (
+                    <Badge variant="secondary" className="font-mono">
+                      {giftCardCode}
+                    </Badge>
+                  ) : null}
+                </span>
+                <span className="font-medium text-primary">
+                  −{formatCurrency(giftCardAmount)}
+                </span>
+              </div>
+            )}
+            <div className="flex items-center justify-between text-muted-foreground">
+              <span>Shipping</span>
+              {shippingIsFree ? (
+                <Badge variant="secondary">{shippingLabel}</Badge>
+              ) : (
+                <span className="font-medium text-primary">{shippingLabel}</span>
+              )}
+            </div>
+            {earnPts > 0 ? (
+              <div className="flex justify-between text-primary">
+                <span>Points you&apos;ll earn</span>
+                <span className="font-medium">+{earnPts} pts</span>
+              </div>
+            ) : giftCardAmount > 0 ? (
+              <div className="flex justify-between text-muted-foreground">
+                <span>Points you&apos;ll earn</span>
+                <span>0 pts</span>
+              </div>
+            ) : null}
+            {giftCardAmount > 0 ? (
+              <p className="text-xs text-muted-foreground" role="status">
+                {GIFT_CARD_NO_POINTS_MESSAGE}
+              </p>
+            ) : null}
+            {selectedLocation ? (
+              <>
+                <Separator />
+                <div className="flex flex-col gap-0.5">
+                  <p className="text-xs text-muted-foreground">Delivering to:</p>
+                  <p className="text-xs font-medium text-primary">{selectedLocation.name}</p>
+                  {selectedDeliveryDate ? (
+                    <p className="text-xs text-muted-foreground">
+                      {formatDeliveryDateLabel(selectedDeliveryDate)}
+                    </p>
+                  ) : null}
+                  {selectedSlot ? (
+                    <p className="text-xs text-muted-foreground">
+                      {selectedSlot.label} ·{" "}
+                      {formatTimeRange(selectedSlot.startTime, selectedSlot.endTime)}
+                    </p>
+                  ) : null}
+                </div>
+              </>
+            ) : isOther ? (
+              <>
+                <Separator />
+                <div className="flex flex-col gap-0.5">
+                  <p className="text-xs text-muted-foreground">Delivering to:</p>
+                  <p className="text-xs font-medium text-primary">Custom address</p>
+                </div>
+              </>
+            ) : null}
+            <Separator />
+            <div className="flex justify-between font-semibold text-primary">
+              <span>Estimated total</span>
+              <span className="tabular-nums">{formatCurrency(estimatedTotal)}</span>
+            </div>
+          </CardContent>
+        </Card>
 
-        {isHospitalOrClinic && (
-          <section className="overflow-hidden rounded-2xl border border-[#e5e0d8] bg-white">
-            <SectionHeader
-              icon={Phone}
-              title="Contact & schedule"
-              subtitle={`We’ll deliver to ${selectedLocation?.name ?? "your site"}. Phone is for delivery day only — not marketing.`}
-            />
-            <div className="space-y-6 p-4 sm:p-6">
-              <div>
-                <label
-                  htmlFor="delivery-phone"
-                  className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[#555]"
-                >
-                  Phone *
-                </label>
-                <ShadInput
+        <Card>
+          <CardContent className="flex flex-col gap-3">
+            {[
+              { Icon: Lock, text: "Secure checkout" },
+              { Icon: RotateCcw, text: "Easy 30-day returns" },
+              { Icon: Mail, text: "Email confirmation right away" },
+            ].map(({ Icon, text }) => (
+              <div
+                key={text}
+                className="flex items-center gap-2.5 text-xs text-muted-foreground"
+              >
+                <Icon className="size-4 shrink-0 text-primary/70" strokeWidth={1.75} aria-hidden />
+                {text}
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  const shiftDropSitesAvailable = hospitals.length > 0 || clinics.length > 0;
+
+  const contactScheduleSection =
+    isHospitalOrClinic && !browsingSites ? (
+      <div ref={scheduleRef} className="scroll-mt-24">
+        <Card className="min-w-0">
+          <SectionCardHeader
+            icon={Phone}
+            title="Contact & schedule"
+            subtitle="Phone is for delivery day only — not marketing."
+          />
+          <CardContent className="min-w-0">
+            <FieldGroup>
+              <Field data-invalid={Boolean(fieldErrors.phone)}>
+                <FieldLabel htmlFor="delivery-phone">Phone *</FieldLabel>
+                <Input
                   ref={phoneInputRef}
                   id="delivery-phone"
                   type="tel"
@@ -838,316 +741,557 @@ export default function CheckoutPhase2() {
                   onChange={(e) => setBillingPhone(e.target.value)}
                   placeholder="(902) 555-0100"
                   autoComplete="tel"
-                  className="h-12 max-w-md rounded-xl border-[#d1ccc3] focus-visible:ring-[#1b2a4a]"
+                  className="w-full max-w-md"
                   required
                   aria-invalid={Boolean(fieldErrors.phone)}
                   aria-describedby="delivery-phone-hint"
                 />
-                <p id="delivery-phone-hint" className="mt-1.5 text-xs text-[#888]">
+                <FieldDescription id="delivery-phone-hint">
                   So we can reach you if there&apos;s a delivery question.
-                </p>
-                {fieldErrors.phone ? (
-                  <p className="mt-1 text-xs text-red-600" role="alert">
-                    {fieldErrors.phone}
-                  </p>
-                ) : null}
-              </div>
+                </FieldDescription>
+                <FieldError>{fieldErrors.phone}</FieldError>
+              </Field>
 
-              <div>
-                <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#555]">
-                  Delivery date *
-                </p>
-                <p className="mb-3 text-xs text-[#888]">
+              <FieldSet className="min-w-0">
+                <FieldLegend variant="label">Delivery date *</FieldLegend>
+                <FieldDescription>
                   Available days only — at least 24 hours out, within 30 days (Atlantic).
-                </p>
+                </FieldDescription>
                 {eligibleDates.length === 0 ? (
-                  <p className="text-sm text-amber-800" role="status">
-                    No delivery dates are open for this location right now. Try another site.
-                  </p>
+                  <Alert>
+                    <CircleAlert aria-hidden />
+                    <AlertDescription>
+                      No delivery dates are open for this location right now. Try another site.
+                    </AlertDescription>
+                  </Alert>
                 ) : (
-                  <div
-                    className="flex gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-                    role="listbox"
+                  <ToggleGroup
+                    type="single"
+                    variant="outline"
+                    value={selectedDeliveryDate}
+                    onValueChange={(v) => {
+                      if (v) {
+                        setSelectedDeliveryDate(v);
+                        setSelectedTimeSlot(null);
+                      }
+                    }}
                     aria-label="Delivery date"
+                    className="flex w-full max-w-full flex-wrap"
                   >
-                    {eligibleDates.map((iso) => {
-                      const selected = selectedDeliveryDate === iso;
-                      return (
-                        <button
-                          key={iso}
-                          type="button"
-                          role="option"
-                          aria-selected={selected}
-                          onClick={() => {
-                            setSelectedDeliveryDate(iso);
-                            setSelectedTimeSlot(null);
-                          }}
-                          className={cn(
-                            "min-h-12 shrink-0 rounded-xl border-2 px-3.5 py-2 text-left transition-all duration-200",
-                            selected
-                              ? "border-[#1b2a4a] bg-[#1b2a4a] text-white"
-                              : "border-[#e5e0d8] bg-white text-[#1b2a4a] hover:border-[#1b2a4a]/40"
-                          )}
-                        >
-                          <span className="block text-[13px] font-semibold whitespace-nowrap">
-                            {formatDeliveryDateLabel(iso)}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
+                    {eligibleDates.map((iso) => (
+                      <ToggleGroupItem
+                        key={iso}
+                        value={iso}
+                        className="h-auto min-h-11 min-w-0 px-3 py-2 text-left data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:hover:bg-primary/90 data-[state=on]:hover:text-primary-foreground"
+                      >
+                        {formatDeliveryDateLabel(iso)}
+                      </ToggleGroupItem>
+                    ))}
+                  </ToggleGroup>
                 )}
-                {fieldErrors.deliveryDate ? (
-                  <p className="mt-2 text-xs text-red-600" role="alert">
-                    {fieldErrors.deliveryDate}
-                  </p>
-                ) : null}
-              </div>
+                <FieldError>{fieldErrors.deliveryDate}</FieldError>
+              </FieldSet>
 
               {selectedDeliveryDate ? (
-                <div>
-                  <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#555]">
-                    Time slot *
-                  </p>
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                    {availableTimeSlots.length === 0 ? (
-                      <p className="text-sm text-[#666] sm:col-span-3">
-                        No time slots on this date. Pick another day.
-                      </p>
-                    ) : (
-                      availableTimeSlots.map((slot) => {
-                        const selected = selectedTimeSlot === slot.id;
-                        return (
-                          <button
-                            key={slot.id}
-                            type="button"
-                            aria-pressed={selected}
-                            onClick={() => setSelectedTimeSlot(slot.id)}
-                            className={cn(
-                              "min-h-14 rounded-xl border-2 px-3 py-3 text-center transition-all duration-200",
-                              selected
-                                ? "border-[#1b2a4a] bg-[#1b2a4a] text-white"
-                                : "border-[#e5e0d8] bg-white text-[#1b2a4a] hover:border-[#1b2a4a]/40"
-                            )}
-                          >
-                            <p className="text-sm font-semibold">{slot.label}</p>
-                            <p
-                              className={cn(
-                                "mt-0.5 text-xs",
-                                selected ? "text-white/75" : "text-[#666]"
-                              )}
-                            >
-                              {formatTimeRange(slot.startTime, slot.endTime)}
-                            </p>
-                          </button>
-                        );
-                      })
-                    )}
-                  </div>
-                  {fieldErrors.deliveryTimeSlotId ? (
-                    <p className="mt-2 text-xs text-red-600" role="alert">
-                      {fieldErrors.deliveryTimeSlotId}
-                    </p>
-                  ) : null}
-                </div>
+                <FieldSet className="min-w-0">
+                  <FieldLegend variant="label">Time slot *</FieldLegend>
+                  {availableTimeSlots.length === 0 ? (
+                    <FieldDescription>No time slots on this date. Pick another day.</FieldDescription>
+                  ) : (
+                    <ToggleGroup
+                      type="single"
+                      variant="outline"
+                      value={selectedTimeSlot ?? undefined}
+                      onValueChange={(v) => {
+                        if (v) setSelectedTimeSlot(v);
+                      }}
+                      aria-label="Time slot"
+                      className="grid w-full grid-cols-1 md:grid-cols-2"
+                    >
+                      {availableTimeSlots.map((slot) => (
+                        <ToggleGroupItem
+                          key={slot.id}
+                          value={slot.id}
+                          className="h-auto min-h-14 w-full min-w-0 flex-col whitespace-normal px-3 py-3 data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:hover:bg-primary/90 data-[state=on]:hover:text-primary-foreground"
+                        >
+                          <span className="text-sm font-semibold break-words">{slot.label}</span>
+                          <span className="text-xs font-normal break-words text-muted-foreground group-data-[state=on]/toggle:text-primary-foreground/75">
+                            {formatTimeRange(slot.startTime, slot.endTime)}
+                          </span>
+                        </ToggleGroupItem>
+                      ))}
+                    </ToggleGroup>
+                  )}
+                  <FieldError>{fieldErrors.deliveryTimeSlotId}</FieldError>
+                </FieldSet>
               ) : null}
-            </div>
-          </section>
-        )}
-
-        {isGiftCardsOnly && (
-          <section className="rounded-2xl border border-[#e5e0d8] bg-white px-6 py-5">
-            <p className="text-sm text-[#555]">
-              Gift cards are delivered digitally — no shipping address needed.
-              Shipping is free.
-            </p>
-          </section>
-        )}
-
-        {error && (
-          <div
-            className="flex items-start gap-3 rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700"
-            role="alert"
-          >
-            <svg className="size-4 mt-0.5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-              />
-            </svg>
-            {error}
-          </div>
-        )}
-
-        <div className="hidden gap-3 sm:flex">
-          <Button
-            asChild
-            variant="outline"
-            className="rounded-2xl border-[#d1ccc3] px-6 text-[#555] hover:bg-[#f0ece6]"
-          >
-            <Link to="/checkout">Back</Link>
-          </Button>
-          <Button
-            type="button"
-            onClick={handleContinue}
-            disabled={!canContinue || isSubmitting}
-            className="h-14 flex-1 rounded-2xl bg-[#1b2a4a] text-base font-semibold text-white transition-all hover:bg-[#2a3d6a] disabled:opacity-40"
-          >
-            {isSubmitting ? (
-              "Saving delivery…"
-            ) : (
-              <span className="flex w-full items-center justify-between px-2">
-                <span>Continue to Payment</span>
-                <span className="tabular-nums opacity-80">{formatCurrency(estimatedTotal)}</span>
-              </span>
-            )}
-          </Button>
-        </div>
+            </FieldGroup>
+          </CardContent>
+        </Card>
       </div>
+    ) : null;
 
-      {/* Mobile sticky CTA — always reachable without hunting for the button */}
-      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[#e5e0d8] bg-white/95 p-3 backdrop-blur-sm sm:hidden safe-area-pb">
-        <div className="mx-auto flex max-w-6xl gap-2">
-          <Button
-            asChild
-            variant="outline"
-            className="h-12 shrink-0 rounded-xl border-[#d1ccc3] px-4 text-[#555]"
-          >
-            <Link to="/checkout">Back</Link>
-          </Button>
-          <Button
-            type="button"
-            onClick={handleContinue}
-            disabled={!canContinue || isSubmitting}
-            className="h-12 flex-1 rounded-xl bg-[#1b2a4a] text-sm font-semibold text-white disabled:opacity-40"
-          >
-            {isSubmitting
-              ? "Saving…"
-              : `Continue · ${formatCurrency(estimatedTotal)}`}
-          </Button>
-        </div>
-      </div>
-
-      <div className="lg:sticky lg:top-24 space-y-4">
-        <div className="rounded-2xl border border-[#e5e0d8] bg-white overflow-hidden">
-          <div className="px-5 py-4 border-b border-[#e5e0d8]">
-            <h3 className="font-serif text-sm font-semibold text-[#1b2a4a]">Your Selection</h3>
-          </div>
-          <div className="px-5 py-4 space-y-3 text-sm">
-            <div className="flex justify-between text-[#555]">
-              <span>Items</span>
-              <span className="font-medium text-[#1b2a4a]">{formatCurrency(phase1.subtotal ?? 0)}</span>
-            </div>
-            {discountAmount > 0 && (
-              <div className="flex justify-between text-emerald-600">
-                <span className="flex items-center gap-1.5">
-                  Discount
-                  {phase1.promoCode ? (
-                    <span className="text-xs bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded font-mono">
-                      {phase1.promoCode}
-                    </span>
-                  ) : null}
-                </span>
-                <span>−{formatCurrency(discountAmount)}</span>
-              </div>
-            )}
-            {giftCardAmount > 0 && (
-              <div className="flex justify-between text-emerald-600">
-                <span className="flex items-center gap-1.5">
-                  Gift card
-                  {giftCardCode ? (
-                    <span className="text-xs bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded font-mono">
-                      {giftCardCode}
-                    </span>
-                  ) : null}
-                </span>
-                <span>−{formatCurrency(giftCardAmount)}</span>
-              </div>
-            )}
-            <div className="flex justify-between text-[#555]">
-              <span>Shipping</span>
-              <span
-                className={
-                  isGiftCardsOnly || isHospitalOrClinic || shippingCost === 0
-                    ? "text-emerald-600 font-medium"
-                    : "font-medium text-[#1b2a4a]"
-                }
-              >
-                {isGiftCardsOnly || isHospitalOrClinic || shippingCost === 0
-                  ? "Free"
-                  : shippingMethod === "express"
-                  ? "$15.00"
-                  : "$9.95"}
-              </span>
-            </div>
-            {(() => {
-              const earnPts = pointsForOrderEarn({
-                subtotal: phase1.subtotal ?? 0,
-                discountAmount,
-                giftCardAmount,
-                loyaltyDiscountAmount: phase1.loyaltyDiscountAmount ?? 0,
-              });
-              if (earnPts > 0) {
-                return (
-                  <div className="flex justify-between text-[#1b2a4a]">
-                    <span>Points you&apos;ll earn</span>
-                    <span className="font-medium">+{earnPts} pts</span>
-                  </div>
-                );
-              }
-              if (giftCardAmount > 0) {
-                return (
-                  <div className="flex justify-between text-[#888]">
-                    <span>Points you&apos;ll earn</span>
-                    <span>0 pts</span>
-                  </div>
-                );
-              }
-              return null;
-            })()}
-            {giftCardAmount > 0 ? (
-              <p className="text-xs text-[#888]" role="status">
-                {GIFT_CARD_NO_POINTS_MESSAGE}
-              </p>
-            ) : null}
-            {selectedLocation && (
-              <div className="pt-2 border-t border-[#f0ece6]">
-                <p className="text-xs text-[#888]">Delivering to:</p>
-                <p className="text-xs font-medium text-[#1b2a4a] mt-0.5">{selectedLocation.name}</p>
-                {selectedDeliveryDate ? (
-                  <p className="text-xs text-[#888] mt-0.5">
-                    {formatDeliveryDateLabel(selectedDeliveryDate)}
-                  </p>
-                ) : null}
-                {selectedTimeSlot && (
-                  <p className="text-xs text-[#888] mt-0.5">
-                    {availableTimeSlots.find((s) => s.id === selectedTimeSlot)?.label} ·{" "}
-                    {formatTimeRange(
-                      availableTimeSlots.find((s) => s.id === selectedTimeSlot)!.startTime,
-                      availableTimeSlots.find((s) => s.id === selectedTimeSlot)!.endTime
-                    )}
-                  </p>
+  const addressForm = (
+    <FieldGroup>
+      {savedAddresses.length > 0 && (
+        <FieldSet>
+          <FieldLegend variant="label">Saved addresses</FieldLegend>
+          <div className="flex flex-col gap-2">
+            {savedAddresses.map((addr) => (
+              <button
+                key={addr.id}
+                type="button"
+                aria-pressed={selectedSavedAddressId === addr.id}
+                onClick={() => {
+                  setSelectedSavedAddressId(addr.id);
+                  setBillingLine1(addr.line1);
+                  setBillingLine2(addr.line2 ?? "");
+                  setBillingCity(addr.city);
+                  setBillingProvince(addr.province);
+                  setBillingPostal(addr.postalCode);
+                }}
+                className={cn(
+                  "flex w-full flex-col gap-0.5 rounded-xl border p-3 text-left transition-colors hover:bg-muted/50",
+                  selectedSavedAddressId === addr.id
+                    ? "border-primary bg-primary/5"
+                    : "border-border"
                 )}
-              </div>
-            )}
+              >
+                <span className="flex items-center gap-2 text-sm font-medium text-primary">
+                  {addr.label || "Saved address"}
+                  {addr.isDefault ? <Badge variant="secondary">Default</Badge> : null}
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  {addr.line1}
+                  {addr.line2 ? `, ${addr.line2}` : ""}, {addr.city}, {addr.province}{" "}
+                  {addr.postalCode}
+                </span>
+              </button>
+            ))}
+            <button
+              type="button"
+              aria-pressed={selectedSavedAddressId === null}
+              onClick={() => setSelectedSavedAddressId(null)}
+              className={cn(
+                "w-full rounded-xl border p-3 text-left text-sm font-medium transition-colors hover:bg-muted/50",
+                selectedSavedAddressId === null
+                  ? "border-primary bg-primary/5 text-primary"
+                  : "border-border text-muted-foreground"
+              )}
+            >
+              Enter a new address
+            </button>
+          </div>
+        </FieldSet>
+      )}
+
+      <FieldSet>
+        <FieldLegend variant="label">Shipping method</FieldLegend>
+        <ToggleGroup
+          type="single"
+          variant="outline"
+          value={shippingMethod}
+          onValueChange={(v) => {
+            if (v) setShippingMethod(v as "standard" | "express");
+          }}
+          aria-label="Shipping method"
+          className="grid w-full grid-cols-1 min-[400px]:grid-cols-2"
+        >
+          {shippingMethodOptions.map((method) => (
+            <ToggleGroupItem
+              key={method.id}
+              value={method.id}
+              className="h-auto w-full min-w-0 flex-col items-start justify-start gap-0.5 whitespace-normal p-3 text-left data-[state=on]:border-primary data-[state=on]:bg-primary/5 data-[state=on]:text-primary"
+            >
+              <span className="text-xs font-semibold">{method.label}</span>
+              <span className="text-sm font-bold">{method.price}</span>
+              <span className="text-xs font-normal text-muted-foreground">{method.eta}</span>
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+      </FieldSet>
+
+      <Field>
+        <FieldLabel htmlFor="ship-name">Full Name *</FieldLabel>
+        <Input
+          id="ship-name"
+          value={billingName}
+          onChange={(e) => setBillingName(e.target.value)}
+          placeholder="Your name"
+          autoComplete="name"
+          required
+        />
+      </Field>
+      <Field>
+        <FieldLabel htmlFor="ship-line1">Address Line 1 *</FieldLabel>
+        <Input
+          id="ship-line1"
+          value={billingLine1}
+          onChange={(e) => setBillingLine1(e.target.value)}
+          placeholder="123 Main St"
+          autoComplete="address-line1"
+          required
+        />
+      </Field>
+      <Field>
+        <FieldLabel htmlFor="ship-line2">Address Line 2</FieldLabel>
+        <Input
+          id="ship-line2"
+          value={billingLine2}
+          onChange={(e) => setBillingLine2(e.target.value)}
+          placeholder="Apt, Suite, etc."
+          autoComplete="address-line2"
+        />
+      </Field>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <Field>
+          <FieldLabel htmlFor="ship-city">City *</FieldLabel>
+          <Input
+            id="ship-city"
+            value={billingCity}
+            onChange={(e) => setBillingCity(e.target.value)}
+            placeholder="Halifax"
+            autoComplete="address-level2"
+            required
+          />
+        </Field>
+        <Field data-invalid={Boolean(fieldErrors.province)}>
+          <FieldLabel htmlFor="ship-province">Province *</FieldLabel>
+          <NativeSelect
+            id="ship-province"
+            value={billingProvince}
+            onChange={(e) => setBillingProvince(e.target.value)}
+            className="w-full [&_select]:h-11"
+            required
+            aria-invalid={Boolean(fieldErrors.province)}
+          >
+            {CA_PROVINCES.map((code) => (
+              <NativeSelectOption key={code} value={code}>
+                {code}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+          <FieldError>{fieldErrors.province}</FieldError>
+        </Field>
+        <Field data-invalid={Boolean(fieldErrors.postalCode)}>
+          <FieldLabel htmlFor="ship-postal">Postal Code *</FieldLabel>
+          <Input
+            id="ship-postal"
+            value={billingPostal}
+            onChange={(e) => setBillingPostal(e.target.value)}
+            placeholder="B3H 3A7"
+            autoComplete="postal-code"
+            required
+            aria-invalid={Boolean(fieldErrors.postalCode)}
+          />
+          <FieldError>{fieldErrors.postalCode}</FieldError>
+        </Field>
+      </div>
+
+      <Field data-invalid={Boolean(fieldErrors.phone)}>
+        <FieldLabel htmlFor="ship-phone">Phone *</FieldLabel>
+        <Input
+          ref={phoneInputRef}
+          id="ship-phone"
+          type="tel"
+          inputMode="tel"
+          value={billingPhone}
+          onChange={(e) => setBillingPhone(e.target.value)}
+          placeholder="(902) 555-0100"
+          autoComplete="tel"
+          required
+          aria-invalid={Boolean(fieldErrors.phone)}
+          aria-describedby="ship-phone-hint"
+        />
+        <FieldDescription id="ship-phone-hint">
+          So we can reach you on delivery day — not used for marketing.
+        </FieldDescription>
+        <FieldError>{fieldErrors.phone}</FieldError>
+      </Field>
+    </FieldGroup>
+  );
+
+  const noSiteMatches =
+    filteredHospitals.length === 0 && filteredClinics.length === 0;
+
+  return (
+    <>
+      <div className="grid min-w-0 items-start gap-8 pb-28 lg:grid-cols-[minmax(0,1fr)_380px] lg:pb-0">
+        <div ref={formTopRef} className="flex min-w-0 flex-col gap-5">
+          <div className="flex flex-col gap-1">
+            <h2 className="font-serif text-2xl tracking-tight text-primary">
+              Where should we deliver?
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              {isGiftCardsOnly
+                ? "Gift cards are digital — no address needed."
+                : "Choose Shift Drop or home shipping, then finish the details."}
+            </p>
+          </div>
+
+          {/* Mobile order summary — visible before the long form */}
+          <Collapsible className="lg:hidden">
+            <Card className="gap-0 py-0">
+              <CollapsibleTrigger className="group/trigger flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3.5 text-left">
+                <span className="text-sm font-semibold text-primary">Order summary</span>
+                <span className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <span className="font-medium tabular-nums text-primary">
+                    {formatCurrency(estimatedTotal)}
+                  </span>
+                  <ChevronDown
+                    className="size-4 transition-transform group-data-[state=open]/trigger:rotate-180"
+                    aria-hidden
+                  />
+                </span>
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <div className="border-t border-border p-4">{renderOrderSummary()}</div>
+              </CollapsibleContent>
+            </Card>
+          </Collapsible>
+
+          {!isGiftCardsOnly && phase1.hasProducts && (
+            <>
+              <Card>
+                <SectionCardHeader
+                  icon={Package}
+                  title="How should we deliver?"
+                  subtitle="Pick one — you can switch anytime."
+                />
+                <CardContent>
+                  <ToggleGroup
+                    type="single"
+                    variant="outline"
+                    value={deliveryMode ?? undefined}
+                    onValueChange={(v) => {
+                      if (v === "shift-drop" || v === "ship") chooseDeliveryMode(v);
+                    }}
+                    aria-label="Delivery method"
+                    className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2"
+                  >
+                    {shiftDropSitesAvailable ? (
+                      <ToggleGroupItem
+                        value="shift-drop"
+                        className="h-auto w-full min-w-0 flex-col items-start justify-start gap-1 whitespace-normal p-4 text-left data-[state=on]:border-primary data-[state=on]:bg-primary/5 data-[state=on]:text-primary"
+                      >
+                        <span className="flex items-center gap-2 text-sm font-semibold">
+                          <Hospital className="size-4" strokeWidth={1.75} aria-hidden />
+                          Shift Drop
+                        </span>
+                        <span className="text-xs font-normal text-muted-foreground">
+                          Free delivery to your hospital or clinic
+                        </span>
+                      </ToggleGroupItem>
+                    ) : null}
+                    <ToggleGroupItem
+                      value="ship"
+                      className="h-auto w-full min-w-0 flex-col items-start justify-start gap-1 whitespace-normal p-4 text-left data-[state=on]:border-primary data-[state=on]:bg-primary/5 data-[state=on]:text-primary"
+                    >
+                      <span className="flex items-center gap-2 text-sm font-semibold">
+                        <Package className="size-4" strokeWidth={1.75} aria-hidden />
+                        Ship to an address
+                      </span>
+                      <span className="text-xs font-normal text-muted-foreground">
+                        Standard or express to your door
+                      </span>
+                    </ToggleGroupItem>
+                  </ToggleGroup>
+                </CardContent>
+              </Card>
+
+              {deliveryMode === "shift-drop" && (
+                <>
+                  {selectedLocation && isHospitalOrClinic && !browsingSites ? (
+                    <Card>
+                      <CardContent className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex min-w-0 flex-col gap-1">
+                          <p className="text-xs text-muted-foreground">Delivering to</p>
+                          <p className="text-sm font-semibold text-primary">
+                            {selectedLocation.name}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            {selectedLocation.line1}
+                            {selectedLocation.line2 ? `, ${selectedLocation.line2}` : ""}
+                            {selectedLocation.city ? `, ${selectedLocation.city}` : ""}
+                            {selectedLocation.postalCode ? ` ${selectedLocation.postalCode}` : ""}
+                          </p>
+                          <Badge variant="secondary" className="w-fit">
+                            Free Shift Drop
+                          </Badge>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => {
+                            setBrowsingSites(true);
+                            setLocationQuery("");
+                          }}
+                        >
+                          Change site
+                        </Button>
+                      </CardContent>
+                    </Card>
+                  ) : (
+                    <Card>
+                      <SectionCardHeader
+                        icon={Hospital}
+                        title="Choose a Shift Drop site"
+                        subtitle="Free delivery to hospitals and clinics"
+                      />
+                      <CardContent className="flex flex-col gap-4">
+                        <div className="relative">
+                          <Search
+                            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+                            aria-hidden
+                          />
+                          <Input
+                            type="search"
+                            value={locationQuery}
+                            onChange={(e) => setLocationQuery(e.target.value)}
+                            placeholder="Search by name, city, or postal code"
+                            aria-label="Search Shift Drop sites"
+                            className="w-full pl-9"
+                          />
+                        </div>
+
+                        <RadioGroup
+                          value={selectedLocationId ?? undefined}
+                          onValueChange={selectLocation}
+                          className="flex max-h-[22rem] flex-col gap-4 overflow-y-auto pr-1"
+                        >
+                          {filteredHospitals.length > 0 && (
+                            <div className="flex flex-col gap-2">
+                              <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                                Hospitals
+                              </p>
+                              {filteredHospitals.map((loc) => (
+                                <LocationOption key={loc.id} location={loc} />
+                              ))}
+                            </div>
+                          )}
+                          {filteredClinics.length > 0 && (
+                            <div className="flex flex-col gap-2">
+                              <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                                Clinics
+                              </p>
+                              {filteredClinics.map((loc) => (
+                                <LocationOption key={loc.id} location={loc} />
+                              ))}
+                            </div>
+                          )}
+                        </RadioGroup>
+
+                        {noSiteMatches ? (
+                          <p className="text-sm text-muted-foreground" role="status">
+                            No sites match &ldquo;{locationQuery.trim()}&rdquo;. Try a different
+                            search.
+                          </p>
+                        ) : null}
+
+                        <Button
+                          type="button"
+                          variant="link"
+                          className="h-auto w-fit p-0"
+                          onClick={() => chooseDeliveryMode("ship")}
+                        >
+                          Need home delivery instead?
+                        </Button>
+                      </CardContent>
+                    </Card>
+                  )}
+
+                  {contactScheduleSection}
+                </>
+              )}
+
+              {deliveryMode === "ship" && (
+                <Card>
+                  <SectionCardHeader
+                    icon={Package}
+                    title="Ship to an address"
+                    subtitle="Standard or express rates apply"
+                  />
+                  <CardContent className="flex flex-col gap-4">
+                    {addressForm}
+                    {shiftDropSitesAvailable ? (
+                      <Button
+                        type="button"
+                        variant="link"
+                        className="h-auto w-fit p-0"
+                        onClick={() => chooseDeliveryMode("shift-drop")}
+                      >
+                        Prefer free Shift Drop to a hospital or clinic?
+                      </Button>
+                    ) : null}
+                  </CardContent>
+                </Card>
+              )}
+            </>
+          )}
+
+          {isGiftCardsOnly && (
+            <Card>
+              <CardContent>
+                <p className="text-sm text-muted-foreground">
+                  Gift cards are delivered digitally — no shipping address needed. Shipping is
+                  free.
+                </p>
+              </CardContent>
+            </Card>
+          )}
+
+          {error && (
+            <Alert variant="destructive">
+              <CircleAlert aria-hidden />
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          )}
+
+          <div className="hidden gap-3 sm:flex">
+            <Button asChild variant="outline" size="lg" className="h-14 px-6">
+              <Link to="/checkout">Back</Link>
+            </Button>
+            <Button
+              type="button"
+              variant="default"
+              size="lg"
+              onClick={handleContinue}
+              disabled={!canContinue || isSubmitting}
+              className="h-14 flex-1 text-base font-semibold"
+            >
+              {isSubmitting ? (
+                "Saving delivery…"
+              ) : (
+                <span className="flex w-full items-center justify-between px-2">
+                  <span>Continue to Payment</span>
+                  <span className="tabular-nums opacity-80">{formatCurrency(estimatedTotal)}</span>
+                </span>
+              )}
+            </Button>
           </div>
         </div>
 
-        <div className="space-y-3 rounded-2xl border border-[#e5e0d8] bg-white px-5 py-4">
-          {[
-            { Icon: Lock, text: "Secure checkout" },
-            { Icon: RotateCcw, text: "Easy 30-day returns" },
-            { Icon: Mail, text: "Email confirmation right away" },
-          ].map(({ Icon, text }) => (
-            <div key={text} className="flex items-center gap-2.5 text-xs text-[#666]">
-              <Icon className="size-4 shrink-0 text-[#1b2a4a]/70" strokeWidth={1.75} aria-hidden />
-              {text}
-            </div>
-          ))}
+        <div className="hidden lg:sticky lg:top-24 lg:block">{renderOrderSummary()}</div>
+      </div>
+
+      {/* Mobile sticky CTA — outside the grid so column order stays correct */}
+      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm sm:hidden">
+        <div className="mx-auto flex max-w-6xl gap-2">
+          <Button asChild variant="outline" className="shrink-0 px-4">
+            <Link to="/checkout">Back</Link>
+          </Button>
+          <Button
+            type="button"
+            variant="default"
+            onClick={handleContinue}
+            disabled={!canContinue || isSubmitting}
+            className="flex-1 font-semibold"
+          >
+            {isSubmitting ? "Saving…" : `Continue · ${formatCurrency(estimatedTotal)}`}
+          </Button>
         </div>
       </div>
-    </div>
+    </>
   );
 }

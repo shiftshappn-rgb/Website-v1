@@ -3,7 +3,6 @@ import { Gift, X, Minus, Plus } from "lucide-react";
 import { Link } from "react-router";
 import {
   restoreCartAfterPersistHydration,
-  restoreCartFromCheckoutSession,
   useCart,
   type CartItem,
 } from "~/lib/cart";
@@ -114,17 +113,14 @@ function buildCartRows(items: CartItem[]): CartRow[] {
 export function CartDrawer({ cloudName = null }: { cloudName?: string | null }) {
   const [isHydrated, setIsHydrated] = useState(false);
   useEffect(() => {
-    restoreCartAfterPersistHydration();
+    // Shop cart is authoritative — never restore stale checkout lines here.
+    restoreCartAfterPersistHydration({ allowCheckoutRestore: false });
     setIsHydrated(true);
   }, []);
 
   const cartState = useCart();
   const items = isHydrated ? cartState.items : [];
   const isOpen = isHydrated ? cartState.isOpen : false;
-
-  useEffect(() => {
-    if (isOpen) restoreCartFromCheckoutSession();
-  }, [isOpen]);
 
   const {
     closeCart,
