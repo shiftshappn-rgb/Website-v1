@@ -153,6 +153,10 @@ model Product {
   careInstructions String?       @db.Text
   lengthGuide      String?
   offerLengths     Boolean       @default(false)
+  /** Product page Fit tab (hide for accessories like badge reels). */
+  showFitTab       Boolean       @default(true)
+  /** Product page Fabric tab. */
+  showFabricTab    Boolean       @default(true)
   createdAt        DateTime      @default(now())
   updatedAt        DateTime      @updatedAt
 
@@ -383,6 +387,8 @@ model Order {
   billingAddress        Json?
   deliveryLocationId    String?
   deliveryTimeSlotId    String?
+  /** Calendar delivery day for hospital/clinic drops (Halifax). */
+  deliveryDate          DateTime?   @db.Date
   shippingMethod        String?
   shippingCost          Decimal     @db.Decimal(10, 2) @default(0)
   createdAt             DateTime    @default(now())

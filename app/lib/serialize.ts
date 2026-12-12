@@ -40,6 +40,8 @@ export type SerializedProduct = {
   careInstructions: string | null;
   lengthGuide: string | null;
   offerLengths: boolean;
+  showFitTab: boolean;
+  showFabricTab: boolean;
   category: {
     id: string;
     name: string;

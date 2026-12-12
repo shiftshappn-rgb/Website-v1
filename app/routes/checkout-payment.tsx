@@ -43,6 +43,7 @@ type Phase2 = {
   deliveryLocationId?: string;
   deliveryTimeSlotId?: string;
   deliveryTimeSlotLabel?: string;
+  deliveryDate?: string;
   shippingMethod?: string;
   billingAddress?: {
     name?: string;
@@ -52,6 +53,7 @@ type Phase2 = {
     province?: string;
     postalCode?: string;
     country?: string;
+    phone?: string;
   };
 };
 
@@ -459,20 +461,32 @@ export default function CheckoutPhase3() {
           </div>
           <div className="space-y-2 px-6 py-4 text-sm">
             <div className="flex items-start gap-3">
-              <span className="mt-0.5 text-lg">
-                {phase2.deliveryLocationType === "hospital"
-                  ? "🏥"
-                  : phase2.deliveryLocationType === "clinic"
-                    ? "🏛"
-                    : "📦"}
-              </span>
               <div>
-                <p className="font-medium text-[#1b2a4a]">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#888]">
+                  Delivery
+                </p>
+                <p className="mt-0.5 font-medium text-[#1b2a4a]">
                   {phase2.deliveryLocationName || "Custom Address"}
                 </p>
-                {phase2.deliveryTimeSlotLabel ? (
+                {phase2.deliveryDate || phase2.deliveryTimeSlotLabel ? (
                   <p className="mt-0.5 text-xs text-[#888]">
-                    {phase2.deliveryTimeSlotLabel} ·{" "}
+                    {phase2.deliveryDate ? (
+                      <>
+                        {new Date(`${phase2.deliveryDate}T12:00:00.000Z`).toLocaleDateString(
+                          "en-CA",
+                          {
+                            timeZone: "America/Halifax",
+                            weekday: "short",
+                            month: "short",
+                            day: "numeric",
+                            year: "numeric",
+                          }
+                        )}
+                        {phase2.deliveryTimeSlotLabel ? " · " : null}
+                      </>
+                    ) : null}
+                    {phase2.deliveryTimeSlotLabel}
+                    {" · "}
                     {phase2.shippingCost === 0 ? (
                       <span className="font-medium text-emerald-600">Free delivery</span>
                     ) : (
@@ -494,9 +508,11 @@ export default function CheckoutPhase3() {
                 )}
               </div>
             </div>
-            <div className="flex items-center gap-3 border-t border-[#f0ece6] pt-2">
-              <span className="text-lg">✉️</span>
-              <p className="text-sm text-[#555]">{phase1.email}</p>
+            <div className="border-t border-[#f0ece6] pt-3">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#888]">
+                Confirmation email
+              </p>
+              <p className="mt-0.5 text-sm text-[#555]">{phase1.email}</p>
             </div>
           </div>
         </section>

@@ -209,6 +209,8 @@ export async function loader({ params, request }: Route.LoaderArgs) {
       careInstructions: infoProduct.careInstructions,
       fabricName: infoProduct.fabricType?.name ?? null,
       fabricDescription: infoProduct.fabricType?.description ?? null,
+      showFitTab: infoProduct.showFitTab,
+      showFabricTab: infoProduct.showFabricTab,
     },
     wearWith: wearWithRows.map(serializeProductForCard)[0] ?? null,
     cloudName: process.env.CLOUDINARY_CLOUD_NAME,
@@ -610,7 +612,11 @@ export default function SetDetail({ loaderData }: Route.ComponentProps) {
                 fabricName={set.fabricName}
                 fabricDescription={set.fabricDescription}
                 careInstructions={set.careInstructions}
-                onOpenSizeChart={() => setChartOpen(true)}
+                onOpenSizeChart={
+                  set.showFitTab ? () => setChartOpen(true) : undefined
+                }
+                showFitTab={set.showFitTab}
+                showFabricTab={set.showFabricTab}
               />
             </div>
           </div>

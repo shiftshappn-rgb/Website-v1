@@ -11,6 +11,7 @@ import {
   normalizeEmail,
   validateAddress,
   validateName,
+  validatePhone,
   type AddressInput,
   type FieldErrors,
   type ValidatedAddress,
@@ -84,11 +85,13 @@ export function validatePhase2Fields(input: {
   deliveryLocationId?: string;
   deliveryLocationType?: string;
   deliveryTimeSlotId?: string;
+  deliveryDate?: string;
   shippingMethod?: string;
   billingAddress?: AddressInput;
 }): {
   fieldErrors: CheckoutFieldErrors;
   address?: ValidatedAddress;
+  phone?: string;
 } {
   const fieldErrors: CheckoutFieldErrors = {};
 
@@ -113,12 +116,17 @@ export function validatePhase2Fields(input: {
   }
 
   if (isHospitalOrClinic) {
+    if (!(input.deliveryDate ?? "").trim()) {
+      fieldErrors.deliveryDate = "Choose a delivery date.";
+    }
     if (!(input.deliveryTimeSlotId ?? "").trim()) {
       fieldErrors.deliveryTimeSlotId = "Choose a delivery time slot.";
     }
   }
 
   let address: ValidatedAddress | undefined;
+  let phone: string | undefined;
+
   if (isOther) {
     const result = validateAddress(input.billingAddress ?? {}, {
       requirePhone: true,
@@ -128,10 +136,22 @@ export function validatePhase2Fields(input: {
       Object.assign(fieldErrors, result.fieldErrors);
     } else {
       address = result.value;
+      phone = result.value.phone;
+    }
+  } else {
+    // Hospital/clinic and any other physical path: phone required for delivery contact.
+    const phoneResult = validatePhone(
+      (input.billingAddress?.phone ?? "").trim(),
+      input.billingAddress?.country ?? "CA"
+    );
+    if (!phoneResult.ok) {
+      fieldErrors.phone = phoneResult.error;
+    } else {
+      phone = phoneResult.value;
     }
   }
 
-  return { fieldErrors, address };
+  return { fieldErrors, address, phone };
 }
 
 export function validatePromoCodeInput(code: string): string | null {

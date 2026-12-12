@@ -182,6 +182,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
         careInstructions: product.careInstructions,
         lengthGuide: product.lengthGuide,
         offerLengths: product.offerLengths,
+        showFitTab: product.showFitTab,
+        showFabricTab: product.showFabricTab,
         updatedAt: product.updatedAt.toISOString(),
         variants: product.variants.map((variant) => ({
           id: variant.id,
@@ -733,6 +735,8 @@ async function runProductEditAction(
   const careInstructions = String(formData.get("careInstructions") ?? "").trim() || null;
   const lengthGuide = String(formData.get("lengthGuide") ?? "").trim() || null;
   const offerLengths = formData.get("offerLengths") === "on";
+  const showFitTab = formData.get("showFitTab") === "on";
+  const showFabricTab = formData.get("showFabricTab") === "on";
 
   if (
     !name ||
@@ -791,6 +795,8 @@ async function runProductEditAction(
         careInstructions,
         lengthGuide,
         offerLengths,
+        showFitTab,
+        showFabricTab,
       },
     });
   } catch (error) {
@@ -975,9 +981,30 @@ export default function AdminProductsEdit({ loaderData, actionData }: Route.Comp
           <div>
             <h2 className="font-serif text-lg text-navy">Fit, length & care</h2>
             <p className="mt-1 text-sm text-charcoal/60">
-              Shown on the product page as Details, Fit, and Fabric tabs. Enable lengths
-              for pants that offer Jogger, Straight, and Tall.
+              Shown on the product page as Details, Fit, and Fabric tabs. Hide Fit or
+              Fabric for accessories and underscrubs that only need Details. Enable
+              lengths for pants that offer Jogger, Straight, and Tall.
             </p>
+          </div>
+          <div className="flex flex-col gap-3 sm:flex-row sm:gap-8">
+            <label className="flex min-h-11 items-center gap-3 text-sm text-charcoal">
+              <input
+                type="checkbox"
+                name="showFitTab"
+                defaultChecked={product.showFitTab}
+                className="size-4 rounded border-charcoal/30"
+              />
+              Show Fit tab
+            </label>
+            <label className="flex min-h-11 items-center gap-3 text-sm text-charcoal">
+              <input
+                type="checkbox"
+                name="showFabricTab"
+                defaultChecked={product.showFabricTab}
+                className="size-4 rounded border-charcoal/30"
+              />
+              Show Fabric tab
+            </label>
           </div>
           <Textarea
             label="Fit"

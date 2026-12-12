@@ -538,7 +538,9 @@ export default function ProductDetail({ loaderData }: Route.ComponentProps) {
             <ProductInfoTabs
               intro={
                 product.shortDescription?.trim() ||
-                `Built for long shifts — the ${product.name} is soft stretch with pockets that actually hold what you carry.`
+                (isAccessory
+                  ? product.name
+                  : `Built for long shifts — the ${product.name} is soft stretch with pockets that actually hold what you carry.`)
               }
               descriptionHtml={product.description}
               fitSummary={product.fitSummary}
@@ -546,7 +548,11 @@ export default function ProductDetail({ loaderData }: Route.ComponentProps) {
               fabricName={product.fabricType?.name}
               fabricDescription={product.fabricType?.description}
               careInstructions={product.careInstructions}
-              onOpenSizeChart={() => setChartOpen(true)}
+              onOpenSizeChart={
+                product.showFitTab ? () => setChartOpen(true) : undefined
+              }
+              showFitTab={product.showFitTab}
+              showFabricTab={product.showFabricTab}
             />
           </div>
 

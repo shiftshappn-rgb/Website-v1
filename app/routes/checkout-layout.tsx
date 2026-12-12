@@ -68,7 +68,7 @@ function Stepper() {
                 </span>
                 <span
                   className={cn(
-                    "hidden sm:block text-xs font-medium tracking-wide uppercase",
+                    "text-[10px] font-medium uppercase tracking-wide sm:text-xs",
                     isActive ? "text-[#1b2a4a]" : isComplete ? "text-emerald-600" : "text-[#aaa]"
                   )}
                 >
@@ -130,11 +130,19 @@ export default function CheckoutLayout() {
             <Link to="/" className="font-serif text-xl font-semibold text-[#1b2a4a] tracking-tight">
               shiftshappn
             </Link>
-            <div className="flex items-center gap-2 text-xs text-[#888]">
-              <svg className="size-4 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-              </svg>
-              Secure Checkout
+            <div className="flex items-center gap-4 sm:gap-6">
+              <Link
+                to="/shop"
+                className="text-sm font-medium text-[#1b2a4a] underline-offset-4 transition-colors hover:text-terracotta hover:underline"
+              >
+                Continue shopping
+              </Link>
+              <div className="hidden items-center gap-2 text-xs text-[#888] sm:flex">
+                <svg className="size-4 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                </svg>
+                Secure Checkout
+              </div>
             </div>
           </div>
         </header>

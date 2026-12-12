@@ -31,7 +31,13 @@ import {
   retrieveSucceededPaymentIntent,
 } from "~/lib/stripe.server";
 import { formatCurrency, generateOrderNumber } from "~/lib/utils";
-import { isValidEmail, normalizeEmail, validateAddress } from "~/lib/validation";
+import { isoDateToPrismaDate } from "~/lib/delivery-schedule";
+import {
+  isValidEmail,
+  normalizeEmail,
+  validateAddress,
+  validatePhone,
+} from "~/lib/validation";
 
 type Phase1 = {
   email?: string;
@@ -54,6 +60,7 @@ type Phase2 = {
   deliveryLocationId?: string;
   deliveryTimeSlotId?: string;
   deliveryTimeSlotLabel?: string;
+  deliveryDate?: string;
   shippingMethod?: string;
   billingAddress?: {
     name?: string;
@@ -89,6 +96,13 @@ function buildAddresses(phase1: Phase1, phase2: Phase2, isGiftCardsOnly: boolean
     phase2.deliveryLocationType === "clinic";
 
   if (isHospitalOrClinic) {
+    const phoneResult = validatePhone(
+      (phase2.billingAddress?.phone ?? "").trim(),
+      phase2.billingAddress?.country ?? "CA"
+    );
+    if (!phoneResult.ok) {
+      return { error: { phone: phoneResult.error } };
+    }
     const shippingAddress = {
       name: phase2.billingAddress?.name || phase1.email || "",
       line1: phase2.deliveryLocationName || "",
@@ -96,11 +110,14 @@ function buildAddresses(phase1: Phase1, phase2: Phase2, isGiftCardsOnly: boolean
       province: "NS",
       postalCode: "",
       country: "CA",
-      phone: phase2.billingAddress?.phone,
+      phone: phoneResult.value,
     };
     return {
       shippingAddress,
-      billingAddress: phase2.billingAddress || shippingAddress,
+      billingAddress: {
+        ...(phase2.billingAddress || shippingAddress),
+        phone: phoneResult.value,
+      },
     };
   }
 
@@ -154,6 +171,7 @@ export async function action({ request }: Route.ActionArgs) {
     deliveryLocationId: phase2.deliveryLocationId,
     deliveryLocationType: phase2.deliveryLocationType,
     deliveryTimeSlotId: phase2.deliveryTimeSlotId,
+    deliveryDate: phase2.deliveryDate,
     shippingMethod: phase2.shippingMethod,
     billingAddress: phase2.billingAddress,
   });
@@ -189,6 +207,7 @@ export async function action({ request }: Route.ActionArgs) {
       deliveryLocationId: phase2.deliveryLocationId,
       deliveryLocationType: phase2.deliveryLocationType,
       deliveryTimeSlotId: phase2.deliveryTimeSlotId,
+      deliveryDate: phase2.deliveryDate,
       shippingMethod: phase2.shippingMethod,
       isGiftCardsOnly,
     },
@@ -457,6 +476,10 @@ export async function action({ request }: Route.ActionArgs) {
         billingAddress: addresses.billingAddress,
         deliveryLocationId: quote.deliveryLocationId ?? phase2.deliveryLocationId,
         deliveryTimeSlotId: quote.deliveryTimeSlotId ?? phase2.deliveryTimeSlotId,
+        deliveryDate: (() => {
+          const dateStr = quote.deliveryDate ?? phase2.deliveryDate;
+          return dateStr ? isoDateToPrismaDate(dateStr) : null;
+        })(),
         shippingMethod: quote.shippingMethod,
         shippingCost: quote.shippingCost,
         items: quote.lines.map((item) => ({

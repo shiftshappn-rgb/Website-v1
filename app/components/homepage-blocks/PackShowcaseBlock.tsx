@@ -29,6 +29,7 @@ export function PackShowcaseBlock({
       : (pack.images ?? [])
           .slice(0, 4)
           .map((image) => ({ publicId: image.publicId, alt: image.alt })),
+    colors: pack.colors ?? [],
   }));
 
   return (

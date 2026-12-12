@@ -42,6 +42,8 @@ export function serializeProduct(product: ProductWithRelations) {
     careInstructions: product.careInstructions,
     lengthGuide: product.lengthGuide,
     offerLengths: product.offerLengths,
+    showFitTab: product.showFitTab,
+    showFabricTab: product.showFabricTab,
     category: product.category
       ? {
           id: product.category.id,

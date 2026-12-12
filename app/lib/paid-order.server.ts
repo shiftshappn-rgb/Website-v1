@@ -44,6 +44,7 @@ export type RecordPaidOrderInput = {
   billingAddress?: Prisma.InputJsonValue | null;
   deliveryLocationId?: string | null;
   deliveryTimeSlotId?: string | null;
+  deliveryDate?: Date | null;
   shippingMethod?: string | null;
   shippingCost?: number;
   items: PaidOrderLine[];
@@ -118,6 +119,7 @@ export async function recordPaidOrder(db: Db, input: RecordPaidOrderInput) {
           billingAddress: input.billingAddress ?? undefined,
           deliveryLocationId,
           deliveryTimeSlotId,
+          deliveryDate: input.deliveryDate ?? undefined,
           shippingMethod: blankToNull(input.shippingMethod),
           shippingCost: input.shippingCost ?? input.shipping,
         },

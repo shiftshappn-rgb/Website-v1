@@ -76,6 +76,8 @@ export async function action({ request }: Route.ActionArgs) {
   const careInstructions = String(formData.get("careInstructions") ?? "").trim() || null;
   const lengthGuide = String(formData.get("lengthGuide") ?? "").trim() || null;
   const offerLengths = formData.get("offerLengths") === "on";
+  const showFitTab = formData.get("showFitTab") === "on";
+  const showFabricTab = formData.get("showFabricTab") === "on";
 
   if (
     !name ||
@@ -135,6 +137,8 @@ export async function action({ request }: Route.ActionArgs) {
         careInstructions,
         lengthGuide,
         offerLengths: isAccessory ? false : offerLengths,
+        showFitTab: isAccessory ? false : showFitTab,
+        showFabricTab: isAccessory ? false : showFabricTab,
       },
     });
 
@@ -190,6 +194,26 @@ export default function AdminProductsNew({ loaderData, actionData }: Route.Compo
 
         <RichTextEditor label="Description" name="description" required />
         <Textarea label="Short Description" name="shortDescription" rows={3} className="min-h-[80px]" />
+        <div className="flex flex-col gap-3 sm:flex-row sm:gap-8">
+          <label className="flex min-h-11 items-center gap-3 text-sm text-charcoal">
+            <input
+              type="checkbox"
+              name="showFitTab"
+              defaultChecked
+              className="size-4 rounded border-charcoal/30"
+            />
+            Show Fit tab
+          </label>
+          <label className="flex min-h-11 items-center gap-3 text-sm text-charcoal">
+            <input
+              type="checkbox"
+              name="showFabricTab"
+              defaultChecked
+              className="size-4 rounded border-charcoal/30"
+            />
+            Show Fabric tab
+          </label>
+        </div>
         <Textarea label="Fit" name="fitSummary" rows={3} className="min-h-[80px]" />
         <Textarea label="Care instructions" name="careInstructions" rows={3} className="min-h-[80px]" />
         <Input

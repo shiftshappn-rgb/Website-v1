@@ -116,6 +116,12 @@ export function BundleCard({
     .filter(Boolean)
     .slice(0, 4);
   const pieceCount = Math.max(pieces.length, includes.length);
+  const colors = bundle.colors ?? [];
+  const shownColors = colors.slice(0, 5);
+  const extraColors = colors.length - shownColors.length;
+  const colorNames =
+    shownColors.map((color) => color.name).join(" · ") +
+    (extraColors > 0 ? ` · +${extraColors}` : "");
 
   return (
     <article className="group">
@@ -156,9 +162,31 @@ export function BundleCard({
           </h3>
 
           {includes.length > 0 && (
-            <p className="line-clamp-1 text-[12px] leading-snug text-charcoal/50">
+            <p className="line-clamp-2 text-[12px] leading-snug text-charcoal/50">
               {includes.join(" · ")}
             </p>
+          )}
+
+          {shownColors.length > 0 && (
+            <div className="space-y-1 pt-0.5">
+              <div className="flex items-center gap-1.5">
+                {shownColors.map((color) => (
+                  <span
+                    key={color.name}
+                    title={color.name}
+                    aria-label={color.name}
+                    className="h-3.5 w-3.5 rounded-full border border-charcoal/15"
+                    style={{ backgroundColor: color.hex }}
+                  />
+                ))}
+                {extraColors > 0 && (
+                  <span className="text-[11px] text-charcoal/50">+{extraColors}</span>
+                )}
+              </div>
+              <p className="line-clamp-1 text-[11px] leading-snug text-charcoal/55">
+                {colorNames}
+              </p>
+            </div>
           )}
 
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 pt-0.5">
