@@ -1,15 +1,30 @@
 import { useNavigate, useLoaderData, Link } from "react-router";
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Route } from "./+types/checkout-shipping";
 import { useCheckout } from "~/lib/checkout-context";
 import { cn, formatCurrency } from "~/lib/utils";
 import { Button } from "~/components/ui/shadcn-button";
 import { Input as ShadInput } from "~/components/ui/shadcn-input";
 import { tryDb } from "~/db.server";
+import {
+  eligibleDeliveryDates,
+  formatDeliveryDateLabel,
+  slotsForDate,
+} from "~/lib/delivery-schedule";
 import { GIFT_CARD_NO_POINTS_MESSAGE, pointsForOrderEarn } from "~/lib/loyalty";
 import { getCustomer } from "~/lib/session.server";
 import type { LocationType } from "@prisma/client";
 import { CA_PROVINCES } from "~/lib/validation";
+import {
+  Building2,
+  Check,
+  Hospital,
+  Lock,
+  Mail,
+  Package,
+  Phone,
+  RotateCcw,
+} from "lucide-react";
 
 type DeliveryLocationData = {
   id: string;
@@ -26,6 +41,8 @@ type DeliveryLocationData = {
     label: string;
     startTime: string;
     endTime: string;
+    dayOfWeek: number;
+    maxOrders: number | null;
   }>;
 };
 
@@ -39,16 +56,6 @@ function formatTimeRange(start: string, end: string) {
   return `${fmt(start)} – ${fmt(end)}`;
 }
 
-function uniqueSlotsByLabel(slots: DeliveryLocationData["timeSlots"]) {
-  const byLabel = new Map<string, DeliveryLocationData["timeSlots"][0]>();
-  for (const slot of slots) {
-    if (!byLabel.has(slot.label)) {
-      byLabel.set(slot.label, slot);
-    }
-  }
-  return Array.from(byLabel.values());
-}
-
 export async function loader({ request }: Route.LoaderArgs) {
   const db = tryDb();
   const customer = db ? await getCustomer(request) : null;
@@ -60,7 +67,14 @@ export async function loader({ request }: Route.LoaderArgs) {
           timeSlots: {
             where: { isActive: true },
             orderBy: [{ dayOfWeek: "asc" }, { startTime: "asc" }],
-            select: { id: true, label: true, startTime: true, endTime: true },
+            select: {
+              id: true,
+              label: true,
+              startTime: true,
+              endTime: true,
+              dayOfWeek: true,
+              maxOrders: true,
+            },
           },
         },
         orderBy: [{ type: "asc" }, { sortOrder: "asc" }, { name: "asc" }],
@@ -98,8 +112,9 @@ function LocationCard({
     <button
       type="button"
       onClick={onSelect}
+      aria-pressed={selected}
       className={cn(
-        "w-full text-left rounded-xl border-2 px-4 py-3.5 transition-all duration-200",
+        "w-full min-h-14 text-left rounded-xl border-2 px-4 py-3.5 transition-all duration-200",
         selected
           ? "border-[#1b2a4a] bg-[#1b2a4a]/[0.04] shadow-sm"
           : "border-[#e5e0d8] bg-white hover:border-[#1b2a4a]/40 hover:shadow-sm"
@@ -108,28 +123,54 @@ function LocationCard({
       <div className="flex items-start gap-3">
         <div
           className={cn(
-            "mt-0.5 size-4 rounded-full border-2 flex-shrink-0 flex items-center justify-center transition-all",
+            "mt-0.5 size-5 shrink-0 rounded-full border-2 flex items-center justify-center transition-all",
             selected ? "border-[#1b2a4a] bg-[#1b2a4a]" : "border-[#ccc] bg-white"
           )}
         >
-          {selected && <div className="size-1.5 rounded-full bg-white" />}
+          {selected ? <Check className="size-3 text-white" strokeWidth={3} aria-hidden /> : null}
         </div>
-        <div className="flex-1 min-w-0">
-          <p className="text-sm font-semibold text-[#1b2a4a] leading-snug">{location.name}</p>
-          <p className="text-xs text-[#888] mt-0.5">
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold leading-snug text-[#1b2a4a]">{location.name}</p>
+          <p className="mt-0.5 text-xs leading-relaxed text-[#666]">
             {location.line1}
             {location.line2 ? `, ${location.line2}` : ""}
             {location.city ? `, ${location.city}` : ""}
-            {location.postalCode ? `, ${location.postalCode}` : ""}
+            {location.postalCode ? ` ${location.postalCode}` : ""}
           </p>
-          {location.freeDelivery && (
-            <span className="inline-flex items-center gap-1 mt-1.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700 bg-emerald-50 rounded-full px-2 py-0.5">
-              ✓ Free Delivery
+          {location.freeDelivery ? (
+            <span className="mt-2 inline-flex items-center text-[11px] font-semibold text-emerald-700">
+              Free Shift Drop
             </span>
-          )}
+          ) : null}
         </div>
       </div>
     </button>
+  );
+}
+
+function SectionHeader({
+  icon: Icon,
+  title,
+  subtitle,
+  accent,
+}: {
+  icon: typeof Hospital;
+  title: string;
+  subtitle?: string;
+  accent?: string;
+}) {
+  return (
+    <div className="flex items-start gap-3 border-b border-[#e5e0d8] px-5 py-4 sm:px-6">
+      <span className="mt-0.5 inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-[#f0ece6] text-[#1b2a4a]">
+        <Icon className="size-4" strokeWidth={1.75} aria-hidden />
+      </span>
+      <div className="min-w-0">
+        <h3 className="text-sm font-semibold text-[#1b2a4a]">{title}</h3>
+        {subtitle ? (
+          <p className={cn("mt-0.5 text-xs", accent ?? "text-[#888]")}>{subtitle}</p>
+        ) : null}
+      </div>
+    </div>
   );
 }
 
@@ -144,6 +185,7 @@ export default function CheckoutPhase2() {
   const defaultAddress = savedAddresses.find((a) => a.isDefault) ?? savedAddresses[0];
 
   const [selectedLocationId, setSelectedLocationId] = useState<string | null>(null);
+  const [selectedDeliveryDate, setSelectedDeliveryDate] = useState<string>("");
   const [selectedTimeSlot, setSelectedTimeSlot] = useState<string | null>(null);
   const [shippingMethod, setShippingMethod] = useState<"standard" | "express">("standard");
   const [selectedSavedAddressId, setSelectedSavedAddressId] = useState<string | null>(
@@ -166,9 +208,46 @@ export default function CheckoutPhase2() {
   const isHospitalOrClinic =
     selectedLocation?.type === "hospital" || selectedLocation?.type === "clinic";
   const isOther = selectedLocationId === "other-custom";
-  const availableTimeSlots = selectedLocation
-    ? uniqueSlotsByLabel(selectedLocation.timeSlots)
-    : [];
+
+  const eligibleDates = useMemo(
+    () =>
+      selectedLocation && isHospitalOrClinic
+        ? eligibleDeliveryDates(selectedLocation.timeSlots)
+        : [],
+    [selectedLocation, isHospitalOrClinic]
+  );
+  const availableTimeSlots = useMemo(
+    () =>
+      selectedLocation && selectedDeliveryDate
+        ? slotsForDate(selectedLocation.timeSlots, selectedDeliveryDate)
+        : [],
+    [selectedLocation, selectedDeliveryDate]
+  );
+  const formTopRef = useRef<HTMLDivElement>(null);
+  const phoneInputRef = useRef<HTMLInputElement>(null);
+
+  function selectLocation(id: string) {
+    setSelectedLocationId(id);
+    setSelectedTimeSlot(null);
+    setFieldErrors({});
+    setError(null);
+    const loc = locations.find((l) => l.id === id);
+    if (loc && (loc.type === "hospital" || loc.type === "clinic")) {
+      const nextDates = eligibleDeliveryDates(loc.timeSlots);
+      setSelectedDeliveryDate(nextDates[0] ?? "");
+    } else {
+      setSelectedDeliveryDate("");
+    }
+  }
+
+  useEffect(() => {
+    if (!error && Object.keys(fieldErrors).length === 0) return;
+    if (fieldErrors.phone) {
+      phoneInputRef.current?.focus();
+      return;
+    }
+    formTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [error, fieldErrors]);
 
   const checkoutCartItems = cartItems ?? [];
   const isGiftCardsOnly =
@@ -211,8 +290,12 @@ export default function CheckoutPhase2() {
   const canContinue = isGiftCardsOnly
     ? true
     : !!selectedLocationId &&
-      (isHospitalOrClinic ? !!selectedTimeSlot : true) &&
-      (!isOther || (billingName && billingLine1 && billingCity && billingPostal && billingPhone));
+      !!billingPhone.trim() &&
+      (isHospitalOrClinic
+        ? !!selectedDeliveryDate && !!selectedTimeSlot
+        : true) &&
+      (!isOther ||
+        (!!billingName && !!billingLine1 && !!billingCity && !!billingPostal));
 
   const handleContinue = async () => {
     if (!canContinue || isSubmitting) return;
@@ -251,7 +334,7 @@ export default function CheckoutPhase2() {
               province: selectedLocation.province,
               postalCode: selectedLocation.postalCode,
               country: "CA",
-              phone: billingPhone || undefined,
+              phone: billingPhone,
             }
           : {
               name: "",
@@ -261,6 +344,7 @@ export default function CheckoutPhase2() {
               province: "",
               postalCode: "",
               country: "CA",
+              phone: billingPhone,
             };
 
     try {
@@ -288,6 +372,10 @@ export default function CheckoutPhase2() {
         selectedSlot
           ? `${selectedSlot.label} (${formatTimeRange(selectedSlot.startTime, selectedSlot.endTime)})`
           : ""
+      );
+      formData.append(
+        "deliveryDate",
+        isHospitalOrClinic ? selectedDeliveryDate : ""
       );
       formData.append(
         "shippingMethod",
@@ -410,39 +498,36 @@ export default function CheckoutPhase2() {
   }
 
   return (
-    <div className="grid lg:grid-cols-[1fr_340px] gap-8 items-start">
-      <div className="space-y-6">
-        <div className="flex items-center gap-2 text-xs text-[#888]">
-          <Link to="/checkout" className="hover:text-[#1b2a4a] transition-colors">
-            Cart &amp; Account
-          </Link>
-          <svg className="size-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-          </svg>
-          <span className="font-semibold text-[#1b2a4a]">Delivery</span>
+    <div className="grid items-start gap-8 pb-28 lg:grid-cols-[1fr_340px] lg:pb-0">
+      <div ref={formTopRef} className="space-y-5">
+        <div>
+          <h2 className="font-serif text-2xl tracking-tight text-[#1b2a4a]">
+            Where should we deliver?
+          </h2>
+          <p className="mt-1 text-sm text-[#666]">
+            {isGiftCardsOnly
+              ? "Gift cards are digital — no address needed."
+              : "Pick a Shift Drop site or enter a shipping address."}
+          </p>
         </div>
 
         {!isGiftCardsOnly && phase1.hasProducts && (
           <>
             {hospitals.length > 0 && (
-              <section className="rounded-2xl border border-[#e5e0d8] bg-white overflow-hidden">
-                <div className="px-6 py-4 border-b border-[#e5e0d8] flex items-center gap-2">
-                  <span className="text-lg">🏥</span>
-                  <div>
-                    <h3 className="font-semibold text-sm text-[#1b2a4a]">Hospitals</h3>
-                    <p className="text-xs text-emerald-600 font-medium">Free delivery</p>
-                  </div>
-                </div>
-                <div className="p-4 space-y-2">
+              <section className="overflow-hidden rounded-2xl border border-[#e5e0d8] bg-white">
+                <SectionHeader
+                  icon={Hospital}
+                  title="Hospitals"
+                  subtitle="Free Shift Drop"
+                  accent="text-emerald-700 font-medium"
+                />
+                <div className="space-y-2 p-4">
                   {hospitals.map((loc) => (
                     <LocationCard
                       key={loc.id}
                       location={loc}
                       selected={selectedLocationId === loc.id}
-                      onSelect={() => {
-                        setSelectedLocationId(loc.id);
-                        setSelectedTimeSlot(null);
-                      }}
+                      onSelect={() => selectLocation(loc.id)}
                     />
                   ))}
                 </div>
@@ -450,44 +535,39 @@ export default function CheckoutPhase2() {
             )}
 
             {clinics.length > 0 && (
-              <section className="rounded-2xl border border-[#e5e0d8] bg-white overflow-hidden">
-                <div className="px-6 py-4 border-b border-[#e5e0d8] flex items-center gap-2">
-                  <span className="text-lg">🏛</span>
-                  <div>
-                    <h3 className="font-semibold text-sm text-[#1b2a4a]">Clinics</h3>
-                    <p className="text-xs text-emerald-600 font-medium">Free delivery</p>
-                  </div>
-                </div>
-                <div className="p-4 space-y-2">
+              <section className="overflow-hidden rounded-2xl border border-[#e5e0d8] bg-white">
+                <SectionHeader
+                  icon={Building2}
+                  title="Clinics"
+                  subtitle="Free Shift Drop"
+                  accent="text-emerald-700 font-medium"
+                />
+                <div className="space-y-2 p-4">
                   {clinics.map((loc) => (
                     <LocationCard
                       key={loc.id}
                       location={loc}
                       selected={selectedLocationId === loc.id}
-                      onSelect={() => {
-                        setSelectedLocationId(loc.id);
-                        setSelectedTimeSlot(null);
-                      }}
+                      onSelect={() => selectLocation(loc.id)}
                     />
                   ))}
                 </div>
               </section>
             )}
 
-            <section className="rounded-2xl border border-[#e5e0d8] bg-white overflow-hidden">
-              <div className="px-6 py-4 border-b border-[#e5e0d8] flex items-center gap-2">
-                <span className="text-lg">📦</span>
-                <div>
-                  <h3 className="font-semibold text-sm text-[#1b2a4a]">Other Address</h3>
-                  <p className="text-xs text-[#888]">Standard or express shipping rates apply</p>
-                </div>
-              </div>
+            <section className="overflow-hidden rounded-2xl border border-[#e5e0d8] bg-white">
+              <SectionHeader
+                icon={Package}
+                title="Ship to an address"
+                subtitle="Standard or express rates apply"
+              />
               <div className="p-4">
                 <button
                   type="button"
                   onClick={() => {
                     setSelectedLocationId("other-custom");
                     setSelectedTimeSlot(null);
+                    setSelectedDeliveryDate("");
                   }}
                   className={cn(
                     "w-full text-left rounded-xl border-2 px-4 py-3.5 transition-all duration-200",
@@ -706,14 +786,20 @@ export default function CheckoutPhase2() {
                           Phone *
                         </label>
                         <ShadInput
+                          ref={phoneInputRef}
                           type="tel"
+                          inputMode="tel"
                           value={billingPhone}
                           onChange={(e) => setBillingPhone(e.target.value)}
                           placeholder="(902) 555-0100"
-                          className="border-[#d1ccc3] focus-visible:ring-[#1b2a4a] rounded-xl"
+                          autoComplete="tel"
+                          className="h-12 rounded-xl border-[#d1ccc3] focus-visible:ring-[#1b2a4a]"
                           required
                           aria-invalid={Boolean(fieldErrors.phone)}
                         />
+                        <p className="mt-1.5 text-xs text-[#888]">
+                          So we can reach you on delivery day — not used for marketing.
+                        </p>
                         {fieldErrors.phone ? (
                           <p className="mt-1 text-xs text-red-600" role="alert">
                             {fieldErrors.phone}
@@ -728,36 +814,143 @@ export default function CheckoutPhase2() {
           </>
         )}
 
-        {isHospitalOrClinic && availableTimeSlots.length > 0 && (
-          <section className="rounded-2xl border border-[#e5e0d8] bg-white overflow-hidden">
-            <div className="px-6 py-4 border-b border-[#e5e0d8]">
-              <h3 className="font-semibold text-sm text-[#1b2a4a]">Choose a Time Slot</h3>
-              <p className="text-xs text-[#888] mt-0.5">We&apos;ll deliver to {selectedLocation?.name}</p>
-            </div>
-            <div className="p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {availableTimeSlots.map((slot) => (
-                <button
-                  key={slot.id}
-                  type="button"
-                  onClick={() => setSelectedTimeSlot(slot.id)}
-                  className={cn(
-                    "rounded-xl border-2 p-4 text-center transition-all duration-200",
-                    selectedTimeSlot === slot.id
-                      ? "border-[#1b2a4a] bg-[#1b2a4a] text-white"
-                      : "border-[#e5e0d8] bg-white hover:border-[#1b2a4a]/40 text-[#1b2a4a]"
-                  )}
+        {isHospitalOrClinic && (
+          <section className="overflow-hidden rounded-2xl border border-[#e5e0d8] bg-white">
+            <SectionHeader
+              icon={Phone}
+              title="Contact & schedule"
+              subtitle={`We’ll deliver to ${selectedLocation?.name ?? "your site"}. Phone is for delivery day only — not marketing.`}
+            />
+            <div className="space-y-6 p-4 sm:p-6">
+              <div>
+                <label
+                  htmlFor="delivery-phone"
+                  className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[#555]"
                 >
-                  <p className="text-xs font-bold">{slot.label}</p>
-                  <p
-                    className={cn(
-                      "text-[10px] mt-0.5",
-                      selectedTimeSlot === slot.id ? "text-white/70" : "text-[#888]"
-                    )}
-                  >
-                    {formatTimeRange(slot.startTime, slot.endTime)}
+                  Phone *
+                </label>
+                <ShadInput
+                  ref={phoneInputRef}
+                  id="delivery-phone"
+                  type="tel"
+                  inputMode="tel"
+                  value={billingPhone}
+                  onChange={(e) => setBillingPhone(e.target.value)}
+                  placeholder="(902) 555-0100"
+                  autoComplete="tel"
+                  className="h-12 max-w-md rounded-xl border-[#d1ccc3] focus-visible:ring-[#1b2a4a]"
+                  required
+                  aria-invalid={Boolean(fieldErrors.phone)}
+                  aria-describedby="delivery-phone-hint"
+                />
+                <p id="delivery-phone-hint" className="mt-1.5 text-xs text-[#888]">
+                  So we can reach you if there&apos;s a delivery question.
+                </p>
+                {fieldErrors.phone ? (
+                  <p className="mt-1 text-xs text-red-600" role="alert">
+                    {fieldErrors.phone}
                   </p>
-                </button>
-              ))}
+                ) : null}
+              </div>
+
+              <div>
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#555]">
+                  Delivery date *
+                </p>
+                <p className="mb-3 text-xs text-[#888]">
+                  Available days only — at least 24 hours out, within 30 days (Atlantic).
+                </p>
+                {eligibleDates.length === 0 ? (
+                  <p className="text-sm text-amber-800" role="status">
+                    No delivery dates are open for this location right now. Try another site.
+                  </p>
+                ) : (
+                  <div
+                    className="flex gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                    role="listbox"
+                    aria-label="Delivery date"
+                  >
+                    {eligibleDates.map((iso) => {
+                      const selected = selectedDeliveryDate === iso;
+                      return (
+                        <button
+                          key={iso}
+                          type="button"
+                          role="option"
+                          aria-selected={selected}
+                          onClick={() => {
+                            setSelectedDeliveryDate(iso);
+                            setSelectedTimeSlot(null);
+                          }}
+                          className={cn(
+                            "min-h-12 shrink-0 rounded-xl border-2 px-3.5 py-2 text-left transition-all duration-200",
+                            selected
+                              ? "border-[#1b2a4a] bg-[#1b2a4a] text-white"
+                              : "border-[#e5e0d8] bg-white text-[#1b2a4a] hover:border-[#1b2a4a]/40"
+                          )}
+                        >
+                          <span className="block text-[13px] font-semibold whitespace-nowrap">
+                            {formatDeliveryDateLabel(iso)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                {fieldErrors.deliveryDate ? (
+                  <p className="mt-2 text-xs text-red-600" role="alert">
+                    {fieldErrors.deliveryDate}
+                  </p>
+                ) : null}
+              </div>
+
+              {selectedDeliveryDate ? (
+                <div>
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#555]">
+                    Time slot *
+                  </p>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    {availableTimeSlots.length === 0 ? (
+                      <p className="text-sm text-[#666] sm:col-span-3">
+                        No time slots on this date. Pick another day.
+                      </p>
+                    ) : (
+                      availableTimeSlots.map((slot) => {
+                        const selected = selectedTimeSlot === slot.id;
+                        return (
+                          <button
+                            key={slot.id}
+                            type="button"
+                            aria-pressed={selected}
+                            onClick={() => setSelectedTimeSlot(slot.id)}
+                            className={cn(
+                              "min-h-14 rounded-xl border-2 px-3 py-3 text-center transition-all duration-200",
+                              selected
+                                ? "border-[#1b2a4a] bg-[#1b2a4a] text-white"
+                                : "border-[#e5e0d8] bg-white text-[#1b2a4a] hover:border-[#1b2a4a]/40"
+                            )}
+                          >
+                            <p className="text-sm font-semibold">{slot.label}</p>
+                            <p
+                              className={cn(
+                                "mt-0.5 text-xs",
+                                selected ? "text-white/75" : "text-[#666]"
+                              )}
+                            >
+                              {formatTimeRange(slot.startTime, slot.endTime)}
+                            </p>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                  {fieldErrors.deliveryTimeSlotId ? (
+                    <p className="mt-2 text-xs text-red-600" role="alert">
+                      {fieldErrors.deliveryTimeSlotId}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           </section>
         )}
@@ -788,38 +981,51 @@ export default function CheckoutPhase2() {
           </div>
         )}
 
-        <div className="flex gap-3">
+        <div className="hidden gap-3 sm:flex">
           <Button
             asChild
             variant="outline"
-            className="rounded-2xl border-[#d1ccc3] text-[#555] hover:bg-[#f0ece6] px-6"
+            className="rounded-2xl border-[#d1ccc3] px-6 text-[#555] hover:bg-[#f0ece6]"
           >
-            <Link to="/checkout">
-              <svg className="size-4 mr-1.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-              </svg>
-              Back
-            </Link>
+            <Link to="/checkout">Back</Link>
           </Button>
           <Button
             type="button"
             onClick={handleContinue}
             disabled={!canContinue || isSubmitting}
-            className="flex-1 h-14 rounded-2xl bg-[#1b2a4a] hover:bg-[#2a3d6a] text-white text-base font-semibold disabled:opacity-40 transition-all"
+            className="h-14 flex-1 rounded-2xl bg-[#1b2a4a] text-base font-semibold text-white transition-all hover:bg-[#2a3d6a] disabled:opacity-40"
           >
             {isSubmitting ? (
-              "Processing…"
+              "Saving delivery…"
             ) : (
-              <span className="flex items-center justify-between w-full px-2">
+              <span className="flex w-full items-center justify-between px-2">
                 <span>Continue to Payment</span>
-                <span className="flex items-center gap-1 opacity-80">
-                  {formatCurrency(estimatedTotal)}
-                  <svg className="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 8l4 4m0 0l-4 4m4-4H3" />
-                  </svg>
-                </span>
+                <span className="tabular-nums opacity-80">{formatCurrency(estimatedTotal)}</span>
               </span>
             )}
+          </Button>
+        </div>
+      </div>
+
+      {/* Mobile sticky CTA — always reachable without hunting for the button */}
+      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[#e5e0d8] bg-white/95 p-3 backdrop-blur-sm sm:hidden safe-area-pb">
+        <div className="mx-auto flex max-w-6xl gap-2">
+          <Button
+            asChild
+            variant="outline"
+            className="h-12 shrink-0 rounded-xl border-[#d1ccc3] px-4 text-[#555]"
+          >
+            <Link to="/checkout">Back</Link>
+          </Button>
+          <Button
+            type="button"
+            onClick={handleContinue}
+            disabled={!canContinue || isSubmitting}
+            className="h-12 flex-1 rounded-xl bg-[#1b2a4a] text-sm font-semibold text-white disabled:opacity-40"
+          >
+            {isSubmitting
+              ? "Saving…"
+              : `Continue · ${formatCurrency(estimatedTotal)}`}
           </Button>
         </div>
       </div>
@@ -910,6 +1116,11 @@ export default function CheckoutPhase2() {
               <div className="pt-2 border-t border-[#f0ece6]">
                 <p className="text-xs text-[#888]">Delivering to:</p>
                 <p className="text-xs font-medium text-[#1b2a4a] mt-0.5">{selectedLocation.name}</p>
+                {selectedDeliveryDate ? (
+                  <p className="text-xs text-[#888] mt-0.5">
+                    {formatDeliveryDateLabel(selectedDeliveryDate)}
+                  </p>
+                ) : null}
                 {selectedTimeSlot && (
                   <p className="text-xs text-[#888] mt-0.5">
                     {availableTimeSlots.find((s) => s.id === selectedTimeSlot)?.label} ·{" "}
@@ -924,15 +1135,15 @@ export default function CheckoutPhase2() {
           </div>
         </div>
 
-        <div className="rounded-2xl border border-[#e5e0d8] bg-white px-5 py-4 space-y-3">
+        <div className="space-y-3 rounded-2xl border border-[#e5e0d8] bg-white px-5 py-4">
           {[
-            { icon: "🔒", text: "Secure SSL encryption" },
-            { icon: "📋", text: "Easy 30-day returns" },
-            { icon: "📧", text: "Email confirmation sent instantly" },
-          ].map((item) => (
-            <div key={item.text} className="flex items-center gap-2.5 text-xs text-[#666]">
-              <span className="text-base">{item.icon}</span>
-              {item.text}
+            { Icon: Lock, text: "Secure checkout" },
+            { Icon: RotateCcw, text: "Easy 30-day returns" },
+            { Icon: Mail, text: "Email confirmation right away" },
+          ].map(({ Icon, text }) => (
+            <div key={text} className="flex items-center gap-2.5 text-xs text-[#666]">
+              <Icon className="size-4 shrink-0 text-[#1b2a4a]/70" strokeWidth={1.75} aria-hidden />
+              {text}
             </div>
           ))}
         </div>

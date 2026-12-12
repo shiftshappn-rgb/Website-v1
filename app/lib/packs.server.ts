@@ -19,7 +19,19 @@ export async function loadAccessoryProducts(): Promise<ProductCardData[]> {
   return rows.map(serializeProductForCard);
 }
 
-function firstVariantImage(variants: Array<{ images: unknown }>) {
+function firstVariantImage(
+  variants: Array<{ colorName?: string; images: unknown }>,
+  preferredColor?: string | null
+) {
+  if (preferredColor) {
+    const match = variants.find(
+      (variant) =>
+        variant.colorName === preferredColor &&
+        parseVariantImages(variant.images).length > 0
+    );
+    const matched = match ? parseVariantImages(match.images)[0] : null;
+    if (matched) return matched.publicId;
+  }
   for (const variant of variants) {
     const image = parseVariantImages(variant.images)[0];
     if (image) return image.publicId;
@@ -28,12 +40,63 @@ function firstVariantImage(variants: Array<{ images: unknown }>) {
 }
 
 function firstPieceImage(
-  variants: Array<{ images: unknown }>,
-  alt: string
+  piece: PackProductPiece,
+  usedPublicIds: Set<string> = new Set()
 ): { publicId: string; alt: string } | null {
-  const publicId = firstVariantImage(variants);
+  const withImages = piece.variants.filter(
+    (variant) => parseVariantImages(variant.images).length > 0
+  );
+  if (withImages.length === 0) return null;
+
+  const locked = piece.lockedColorName
+    ? withImages.find((variant) => variant.colorName === piece.lockedColorName)
+    : null;
+
+  const preferred =
+    locked ??
+    withImages.find((variant) => {
+      const id = parseVariantImages(variant.images)[0]?.publicId;
+      return id && !usedPublicIds.has(id);
+    }) ??
+    withImages[0];
+
+  const publicId = parseVariantImages(preferred.images)[0]?.publicId;
   if (!publicId) return null;
+  usedPublicIds.add(publicId);
+  const colorName = preferred.colorName;
+  const alt = colorName ? `${piece.name} · ${colorName}` : piece.name;
   return { publicId, alt };
+}
+
+function collectPackColors(
+  pieces: PackProductPiece[]
+): Array<{ name: string; hex: string }> {
+  const colors: Array<{ name: string; hex: string }> = [];
+  const seen = new Set<string>();
+
+  for (const piece of pieces) {
+    if (piece.lockedColorName) {
+      const key = piece.lockedColorName.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        const hex =
+          piece.lockedColorHex ||
+          piece.variants.find((v) => v.colorName === piece.lockedColorName)
+            ?.colorHex ||
+          "#ccc";
+        colors.push({ name: piece.lockedColorName, hex });
+      }
+      continue;
+    }
+    for (const variant of piece.variants) {
+      const key = variant.colorName.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      colors.push({ name: variant.colorName, hex: variant.colorHex });
+    }
+  }
+
+  return colors;
 }
 
 type PackProductPiece = {
@@ -41,6 +104,8 @@ type PackProductPiece = {
   name: string;
   basePrice: number;
   isPrimary: boolean;
+  lockedColorName: string | null;
+  lockedColorHex: string | null;
   variants: Array<{ colorName: string; colorHex: string; images: unknown }>;
 };
 
@@ -196,6 +261,8 @@ export function resolveStorefrontPackProducts(items: PackItemRow[]): PackProduct
         name: unit.name,
         basePrice: unit.basePrice,
         isPrimary: unit.isPrimary,
+        lockedColorName: unit.lockedColorName,
+        lockedColorHex: unit.lockedColorHex,
         variants: unit.variants,
       });
       continue;
@@ -206,6 +273,8 @@ export function resolveStorefrontPackProducts(items: PackItemRow[]): PackProduct
       name: unit.top.name,
       basePrice: unit.top.basePrice,
       isPrimary: unit.isPrimary,
+      lockedColorName: null,
+      lockedColorHex: null,
       variants: unit.top.variants,
     });
     pieces.push({
@@ -213,6 +282,8 @@ export function resolveStorefrontPackProducts(items: PackItemRow[]): PackProduct
       name: unit.pants.name,
       basePrice: unit.pants.basePrice,
       isPrimary: false,
+      lockedColorName: null,
+      lockedColorHex: null,
       variants: unit.pants.variants,
     });
   }
@@ -273,8 +344,9 @@ function toCard(pack: {
     ...products.filter((product) => !product.isPrimary),
   ];
 
+  const usedImageIds = new Set<string>();
   const pieceImages = ordered
-    .map((product) => firstPieceImage(product.variants, product.name))
+    .map((product) => firstPieceImage(product, usedImageIds))
     .filter((piece): piece is { publicId: string; alt: string } => Boolean(piece));
 
   if (pieceImages.length < 2) {
@@ -295,6 +367,7 @@ function toCard(pack: {
     basePrice: priced.total,
     compareAtPrice: priced.total < undiscounted ? undiscounted : null,
     pieceImages: pieceImages.slice(0, 4),
+    colors: collectPackColors(ordered),
     href: `/bundles/${pack.slug}`,
   };
 }
@@ -342,8 +415,9 @@ export async function loadPackShowcaseBySlugs(slugs: string[]): Promise<PackShow
       ordered.map((product) => product.variants),
       pack.name
     );
+    const usedImageIds = new Set<string>();
     const pieceImages = ordered
-      .map((product) => firstPieceImage(product.variants, product.name))
+      .map((product) => firstPieceImage(product, usedImageIds))
       .filter((piece): piece is { publicId: string; alt: string } => Boolean(piece));
 
     if (pieceImages.length < 2) {
@@ -367,11 +441,15 @@ export async function loadPackShowcaseBySlugs(slugs: string[]): Promise<PackShow
         imageAlt: pieceImages[0]?.alt ?? images[0]?.alt ?? pack.name,
         images,
         pieceImages: pieceImages.slice(0, 4),
-        items: ordered.map((product) => ({
-          kind: product.isPrimary ? ("primary" as const) : ("extra" as const),
-          name: product.name,
-          imagePublicId: firstVariantImage(product.variants),
-        })),
+        colors: collectPackColors(ordered),
+        items: ordered.map((product) => {
+          const image = firstPieceImage(product, new Set());
+          return {
+            kind: product.isPrimary ? ("primary" as const) : ("extra" as const),
+            name: image?.alt ?? product.name,
+            imagePublicId: image?.publicId,
+          };
+        }),
       },
     ];
   });

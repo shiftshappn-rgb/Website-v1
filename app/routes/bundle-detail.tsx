@@ -123,6 +123,28 @@ function sizesFor(piece: { variants: PieceVariant[] }, color: string | null) {
   return sortSizes([...bySize.values()]);
 }
 
+/** Images for a specific color only — never fall back to another color. */
+function imagesForColor(
+  piece: { variants: PieceVariant[] },
+  color: string | null
+): Array<{ publicId: string; altText: string }> {
+  if (!color) return [];
+  for (const variant of sizesFor(piece, color)) {
+    if (variant.images.length) return variant.images;
+  }
+  const match = piece.variants.find(
+    (variant) => variant.colorName === color && variant.images.length > 0
+  );
+  return match?.images ?? [];
+}
+
+function thumbForColor(
+  piece: { variants: PieceVariant[] },
+  color: string | null
+): { publicId: string; altText: string } | null {
+  return imagesForColor(piece, color)[0] ?? null;
+}
+
 function startingProductPick(
   product: { variants: PieceVariant[]; lockedColorName?: string | null }
 ): ProductPick {
@@ -463,15 +485,15 @@ export default function BundleDetail({ loaderData }: Route.ComponentProps) {
     for (const unit of ordered) {
       if (unit.kind === "product") {
         const pick = productPicks[unit.key];
-        const variant = pick
-          ? sizesFor(unit, pick.color).find((item) => item.size === pick.size)
-          : null;
-        if (variant?.images.length) {
-          push(variant.images);
-          continue;
-        }
-        const color = pick?.color ?? colorsOf(unit)[0]?.name ?? null;
-        push(sizesFor(unit, color)[0]?.images ?? unit.variants[0]?.images ?? []);
+        const color =
+          unit.lockedColorName ?? pick?.color ?? colorsOf(unit)[0]?.name ?? null;
+        const sized =
+          pick?.size != null
+            ? sizesFor(unit, color).find((item) => item.size === pick.size)
+            : null;
+        push(
+          sized?.images.length ? sized.images : imagesForColor(unit, color)
+        );
         continue;
       }
 
@@ -483,11 +505,15 @@ export default function BundleDetail({ loaderData }: Route.ComponentProps) {
       const pantsVariant = pick?.pantsSize
         ? sizesFor(unit.pants, color).find((item) => item.size === pick.pantsSize)
         : null;
-      push(topVariant?.images.length ? topVariant.images : sizesFor(unit.top, color)[0]?.images ?? []);
+      push(
+        topVariant?.images.length
+          ? topVariant.images
+          : imagesForColor(unit.top, color)
+      );
       push(
         pantsVariant?.images.length
           ? pantsVariant.images
-          : sizesFor(unit.pants, color)[0]?.images ?? []
+          : imagesForColor(unit.pants, color)
       );
     }
 
@@ -639,9 +665,19 @@ export default function BundleDetail({ loaderData }: Route.ComponentProps) {
                   {pack.units.map((unit) => {
                     const thumb =
                       unit.kind === "product"
-                        ? unit.variants.find((variant) => variant.images.length > 0)?.images[0]
-                        : unit.top.variants.find((variant) => variant.images.length > 0)
-                            ?.images[0];
+                        ? thumbForColor(
+                            unit,
+                            unit.lockedColorName ??
+                              productPicks[unit.key]?.color ??
+                              colorsOf(unit)[0]?.name ??
+                              null
+                          )
+                        : thumbForColor(
+                            unit.top,
+                            setPicks[unit.key]?.color ??
+                              sharedColors(unit.top, unit.pants)[0]?.name ??
+                              null
+                          );
                     return (
                       <li key={unit.key} className="flex items-center gap-3">
                         <div className="size-12 shrink-0 overflow-hidden rounded-md bg-stone">

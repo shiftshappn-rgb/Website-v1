@@ -19,6 +19,10 @@ import { computeTaxAmount } from "~/lib/tax";
 import { loadTaxRatePercent } from "~/lib/tax.server";
 import { getVariantPrice } from "~/lib/utils";
 import {
+  isoDateToPrismaDate,
+  validateDeliveryDateForSlot,
+} from "~/lib/delivery-schedule";
+import {
   MAX_GIFT_CARD_AMOUNT,
   MIN_GIFT_CARD_AMOUNT,
 } from "~/lib/validation";
@@ -48,6 +52,7 @@ export type ShippingInput = {
   deliveryLocationId?: string | null;
   deliveryLocationType?: string | null;
   deliveryTimeSlotId?: string | null;
+  deliveryDate?: string | null;
   shippingMethod?: string | null;
   isGiftCardsOnly?: boolean;
 };
@@ -74,6 +79,7 @@ export type CheckoutQuote = {
   hasGiftCards: boolean;
   deliveryLocationId?: string;
   deliveryTimeSlotId?: string;
+  deliveryDate?: string;
   shippingMethod: "hospital_free" | "standard" | "express";
   quoteHash: string;
   cartFingerprint: string;
@@ -335,6 +341,7 @@ export async function resolveShipping(
       shippingMethod: "hospital_free" | "standard" | "express";
       deliveryLocationId?: string;
       deliveryTimeSlotId?: string;
+      deliveryDate?: string;
       deliveryLocationType?: string;
       deliveryLocationName?: string;
       freeDelivery: boolean;
@@ -388,9 +395,18 @@ export async function resolveShipping(
   const isHospitalOrClinic =
     location.type === "hospital" || location.type === "clinic";
   let deliveryTimeSlotId: string | undefined;
+  let deliveryDate: string | undefined;
 
   if (isHospitalOrClinic) {
     const slotId = (input.deliveryTimeSlotId ?? "").trim();
+    const dateRaw = (input.deliveryDate ?? "").trim();
+    if (!dateRaw) {
+      return {
+        ok: false,
+        error: "Choose a delivery date.",
+        fieldErrors: { deliveryDate: "Choose a delivery date." },
+      };
+    }
     if (!slotId) {
       return {
         ok: false,
@@ -412,22 +428,39 @@ export async function resolveShipping(
         fieldErrors: { deliveryTimeSlotId: "Choose a delivery time slot." },
       };
     }
+    const dateCheck = validateDeliveryDateForSlot(dateRaw, {
+      dayOfWeek: slot.dayOfWeek,
+      startTime: slot.startTime,
+    });
+    if (!dateCheck.ok) {
+      return {
+        ok: false,
+        error: dateCheck.error,
+        fieldErrors: {
+          deliveryDate: dateCheck.error,
+          deliveryTimeSlotId: dateCheck.error,
+        },
+      };
+    }
     if (slot.maxOrders != null) {
+      const prismaDate = isoDateToPrismaDate(dateRaw);
       const used = await db.order.count({
         where: {
           deliveryTimeSlotId: slot.id,
+          deliveryDate: prismaDate ?? undefined,
           status: { notIn: ["cancelled", "refunded"] },
         },
       });
       if (used >= slot.maxOrders) {
         return {
           ok: false,
-          error: "That time slot is fully booked.",
+          error: "That time slot is fully booked for the selected date.",
           fieldErrors: { deliveryTimeSlotId: "That time slot is fully booked." },
         };
       }
     }
     deliveryTimeSlotId = slot.id;
+    deliveryDate = dateRaw;
   }
 
   const shippingMethod: "hospital_free" | "standard" | "express" = isHospitalOrClinic
@@ -451,6 +484,7 @@ export async function resolveShipping(
     shippingMethod,
     deliveryLocationId: location.id,
     deliveryTimeSlotId,
+    deliveryDate,
     deliveryLocationType: location.type,
     deliveryLocationName: location.name,
     freeDelivery: location.freeDelivery,
@@ -662,6 +696,7 @@ export async function buildCheckoutQuote(
       hasGiftCards,
       deliveryLocationId: shippingResolved.deliveryLocationId,
       deliveryTimeSlotId: shippingResolved.deliveryTimeSlotId,
+      deliveryDate: shippingResolved.deliveryDate,
       shippingMethod: shippingResolved.shippingMethod,
       quoteHash,
       cartFingerprint,

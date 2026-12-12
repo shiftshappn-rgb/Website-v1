@@ -10,6 +10,7 @@ export type BundleCardData = {
   basePrice: number;
   compareAtPrice: number | null;
   pieceImages: BundleCardPiece[];
+  colors?: Array<{ name: string; hex: string }>;
 };
 
 export type PackShowcaseItem = {
@@ -30,5 +31,6 @@ export type PackShowcaseSummary = {
   imageAlt?: string;
   images: Array<{ publicId: string; alt: string }>;
   pieceImages: BundleCardPiece[];
+  colors?: Array<{ name: string; hex: string }>;
   items: PackShowcaseItem[];
 };

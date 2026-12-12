@@ -29,6 +29,10 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       items: true,
       giftCards: true,
       customer: { select: { name: true, email: true } },
+      deliveryLocation: { select: { name: true, type: true } },
+      deliveryTimeSlot: {
+        select: { label: true, startTime: true, endTime: true },
+      },
     },
   });
 
@@ -40,6 +44,9 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     dbAvailable: true as const,
     order: {
       ...order,
+      deliveryDate: order.deliveryDate
+        ? order.deliveryDate.toISOString().slice(0, 10)
+        : null,
       subtotal: Number(order.subtotal),
       shipping: Number(order.shipping),
       tax: Number(order.tax),
@@ -235,13 +242,61 @@ export default function AdminOrdersDetail({ loaderData, actionData }: Route.Comp
         <Card>
           <h2 className="mb-4 font-serif text-lg text-navy">Shipping Address</h2>
           <address className="text-sm not-italic text-charcoal/80">
+            {shippingAddress.name ? (
+              <>
+                {shippingAddress.name}
+                <br />
+              </>
+            ) : null}
             {shippingAddress.line1}
             {shippingAddress.line2 && <>, {shippingAddress.line2}</>}
             <br />
             {shippingAddress.city}, {shippingAddress.province} {shippingAddress.postalCode}
             <br />
             {shippingAddress.country}
+            {shippingAddress.phone ? (
+              <>
+                <br />
+                <a href={`tel:${shippingAddress.phone}`} className="text-navy underline-offset-2 hover:underline">
+                  {shippingAddress.phone}
+                </a>
+              </>
+            ) : null}
           </address>
+          {(order.deliveryDate ||
+            order.deliveryLocation ||
+            order.deliveryTimeSlot) && (
+            <div className="mt-4 space-y-1 border-t border-charcoal/10 pt-4 text-sm text-charcoal/80">
+              {order.deliveryLocation ? (
+                <p>
+                  <span className="text-charcoal/60">Location: </span>
+                  {order.deliveryLocation.name}
+                </p>
+              ) : null}
+              {order.deliveryDate ? (
+                <p>
+                  <span className="text-charcoal/60">Date: </span>
+                  {new Date(`${order.deliveryDate}T12:00:00.000Z`).toLocaleDateString(
+                    "en-CA",
+                    {
+                      timeZone: "America/Halifax",
+                      weekday: "short",
+                      month: "short",
+                      day: "numeric",
+                      year: "numeric",
+                    }
+                  )}
+                </p>
+              ) : null}
+              {order.deliveryTimeSlot ? (
+                <p>
+                  <span className="text-charcoal/60">Slot: </span>
+                  {order.deliveryTimeSlot.label} ({order.deliveryTimeSlot.startTime}–
+                  {order.deliveryTimeSlot.endTime})
+                </p>
+              ) : null}
+            </div>
+          )}
         </Card>
       </div>
 

@@ -23,6 +23,7 @@ export async function action({ request }: Route.ActionArgs) {
   const deliveryLocationName = String(formData.get("deliveryLocationName") ?? "");
   const deliveryTimeSlotId = String(formData.get("deliveryTimeSlotId") ?? "");
   const deliveryTimeSlotLabel = String(formData.get("deliveryTimeSlotLabel") ?? "");
+  const deliveryDate = String(formData.get("deliveryDate") ?? "").trim();
   const shippingMethod = String(formData.get("shippingMethod") ?? "standard");
   let cartItems: unknown = [];
   try {
@@ -48,6 +49,7 @@ export async function action({ request }: Route.ActionArgs) {
     deliveryLocationId,
     deliveryLocationType,
     deliveryTimeSlotId,
+    deliveryDate,
     shippingMethod,
     billingAddress,
   });
@@ -61,6 +63,11 @@ export async function action({ request }: Route.ActionArgs) {
     );
   }
 
+  const billingWithPhone =
+    phase2Check.phone && !phase2Check.address
+      ? { ...billingAddress, phone: phase2Check.phone }
+      : phase2Check.address ?? billingAddress;
+
   const quoted = await buildCheckoutQuote(db, {
     cartItems,
     promoCode,
@@ -72,6 +79,7 @@ export async function action({ request }: Route.ActionArgs) {
       deliveryLocationId,
       deliveryLocationType,
       deliveryTimeSlotId,
+      deliveryDate: deliveryDate || undefined,
       shippingMethod,
       isGiftCardsOnly,
     },
@@ -96,9 +104,10 @@ export async function action({ request }: Route.ActionArgs) {
     phase2Data: {
       deliveryLocationId: quoted.quote.deliveryLocationId ?? deliveryLocationId,
       deliveryTimeSlotId: quoted.quote.deliveryTimeSlotId ?? deliveryTimeSlotId,
+      deliveryDate: quoted.quote.deliveryDate ?? (deliveryDate || undefined),
       shippingMethod: quoted.quote.shippingMethod,
       shippingCost: quoted.quote.shippingCost,
-      billingAddress: phase2Check.address ?? billingAddress,
+      billingAddress: billingWithPhone,
       deliveryLocationName: deliveryLocationName || undefined,
       deliveryLocationType: deliveryLocationType || undefined,
       deliveryTimeSlotLabel: deliveryTimeSlotLabel || undefined,

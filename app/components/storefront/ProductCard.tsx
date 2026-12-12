@@ -26,23 +26,30 @@ function ColorSwatches({
 }) {
   if (colors.length === 0) return null;
   const basePath = (slug.startsWith("/") ? slug : `/products/${slug}`).split("?")[0];
+  const shown = colors.slice(0, 5);
+  const extra = colors.length - shown.length;
+  const nameLine =
+    shown.map((color) => color.name).join(" · ") + (extra > 0 ? ` · +${extra}` : "");
 
   return (
-    <div className="mt-2 flex items-center gap-1.5">
-      {colors.slice(0, 5).map((color) => (
-        <Link
-          key={color.name}
-          to={`${basePath}?color=${encodeURIComponent(color.name)}`}
-          prefetch="intent"
-          title={color.name}
-          aria-label={`View ${color.name}`}
-          className="h-8 w-8 rounded-full border border-charcoal/15 transition-transform hover:scale-110 hover:ring-2 hover:ring-navy/25 sm:h-3.5 sm:w-3.5"
-          style={{ backgroundColor: color.hex }}
-        />
-      ))}
-      {colors.length > 5 && (
-        <span className="text-xs text-charcoal/50">+{colors.length - 5}</span>
-      )}
+    <div className="mt-2 space-y-1">
+      <div className="flex items-center gap-1.5">
+        {shown.map((color) => (
+          <Link
+            key={color.name}
+            to={`${basePath}?color=${encodeURIComponent(color.name)}`}
+            prefetch="intent"
+            title={color.name}
+            aria-label={`View ${color.name}`}
+            className="h-8 w-8 rounded-full border border-charcoal/15 transition-transform hover:scale-110 hover:ring-2 hover:ring-navy/25 sm:h-3.5 sm:w-3.5"
+            style={{ backgroundColor: color.hex }}
+          />
+        ))}
+        {extra > 0 && (
+          <span className="text-xs text-charcoal/50">+{extra}</span>
+        )}
+      </div>
+      <p className="line-clamp-1 text-[11px] leading-snug text-charcoal/55">{nameLine}</p>
     </div>
   );
 }
