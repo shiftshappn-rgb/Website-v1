@@ -25,12 +25,16 @@ import {
   isAssignableProductCategory,
   productCategorySelectOptions,
 } from "~/lib/categories";
-import { listCatalogColors } from "~/lib/catalog-colors.server";
+import {
+  canonicalColorName,
+  listCatalogColors,
+} from "~/lib/catalog-colors.server";
 import { cloudinaryImageUrl } from "~/lib/cloudinary";
 import { buildVariantSku, CATALOG_SIZES } from "~/lib/product-catalog";
 import { normalizeRichTextForStorage } from "~/lib/rich-text";
 import { requireAdmin } from "~/lib/session.server";
 import {
+  colorsMatch,
   normalizeVariantImages,
   parseVariantImages,
   slugify,
@@ -104,26 +108,46 @@ function groupVariantsByColor(variants: EditVariant[]) {
     colorHex: string;
     images: VariantImage[];
     variants: EditVariant[];
+    orderLineCount: number;
   }> = [];
 
   for (const variant of variants) {
-    let group = groups.find((item) => item.colorName === variant.colorName);
+    let group = groups.find((item) => colorsMatch(item.colorName, variant.colorName));
     if (!group) {
       group = {
         colorName: variant.colorName,
         colorHex: variant.colorHex,
         images: variant.images,
         variants: [],
+        orderLineCount: 0,
       };
       groups.push(group);
     }
     group.variants.push(variant);
+    group.orderLineCount += variant.orderLineCount;
     if (variant.images.length > group.images.length) {
       group.images = variant.images;
     }
   }
 
   return groups;
+}
+
+async function unlinkVariantOrderHistory(variantIds: string[]) {
+  if (variantIds.length === 0) return 0;
+  const soldRows = await db.orderItem.findMany({
+    where: { productVariantId: { in: variantIds } },
+    select: { id: true },
+    take: 5000,
+  });
+  // Avoid updateMany — Prisma wraps it in a txn that Neon HTTP rejects.
+  for (const row of soldRows) {
+    await db.orderItem.update({
+      where: { id: row.id },
+      data: { productVariantId: null },
+    });
+  }
+  return soldRows.length;
 }
 
 export async function loader({ request, params }: Route.LoaderArgs) {
@@ -160,6 +184,25 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       throw data("Product not found", { status: 404 });
     }
 
+    const soldRows =
+      product.variants.length === 0
+        ? []
+        : await db.orderItem.findMany({
+            where: {
+              productVariantId: { in: product.variants.map((variant) => variant.id) },
+            },
+            select: { productVariantId: true },
+            take: 5000,
+          });
+    const orderLineCountByVariant = new Map<string, number>();
+    for (const row of soldRows) {
+      if (!row.productVariantId) continue;
+      orderLineCountByVariant.set(
+        row.productVariantId,
+        (orderLineCountByVariant.get(row.productVariantId) ?? 0) + 1
+      );
+    }
+
     return {
       dbAvailable: true as const,
       cloudName: process.env.CLOUDINARY_CLOUD_NAME ?? null,
@@ -194,6 +237,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
           priceOverride: variant.priceOverride ? Number(variant.priceOverride) : null,
           inventoryQty: variant.inventoryQty,
           images: parseVariantImages(variant.images),
+          orderLineCount: orderLineCountByVariant.get(variant.id) ?? 0,
         })),
       },
       categories,
@@ -318,19 +362,24 @@ async function runProductEditAction(
           .filter(Boolean)
       ),
     ];
+    const clearOrderHistory = String(formData.get("clearOrderHistory") ?? "") === "1";
 
     if (colorNames.length === 0) {
       return { error: "Select at least one colour to delete." };
     }
 
     let deleted = 0;
+    let unlinked = 0;
     const blocked: string[] = [];
 
     for (const colorName of colorNames) {
-      const colorVariants = await db.productVariant.findMany({
-        where: { productId, colorName },
-        select: { id: true },
+      const productVariants = await db.productVariant.findMany({
+        where: { productId },
+        select: { id: true, colorName: true },
       });
+      const colorVariants = productVariants.filter((variant) =>
+        colorsMatch(variant.colorName, colorName)
+      );
       if (colorVariants.length === 0) continue;
 
       const variantIds = colorVariants.map((variant) => variant.id);
@@ -338,9 +387,12 @@ async function runProductEditAction(
         where: { productVariantId: { in: variantIds } },
         select: { id: true },
       });
-      if (sold) {
+      if (sold && !clearOrderHistory) {
         blocked.push(colorName);
         continue;
+      }
+      if (sold && clearOrderHistory) {
+        unlinked += await unlinkVariantOrderHistory(variantIds);
       }
 
       try {
@@ -375,11 +427,13 @@ async function runProductEditAction(
     if (deleted === 0) {
       return { error: "No matching colours found to delete." };
     }
+    const deletedLabel =
+      deleted === 1 ? `${colorNames[0]} was deleted.` : `Deleted ${deleted} colours.`;
     return {
       success:
-        deleted === 1
-          ? `${colorNames[0]} was deleted.`
-          : `Deleted ${deleted} colours.`,
+        unlinked > 0
+          ? `${deletedLabel} Unlinked ${unlinked} order line${unlinked === 1 ? "" : "s"} so past orders still show the original colour.`
+          : deletedLabel,
     };
   }
 
@@ -399,10 +453,13 @@ async function runProductEditAction(
       return { error: parsed.error };
     }
 
-    const colorVariants = await db.productVariant.findMany({
-      where: { productId, colorName },
-      select: { id: true },
+    const productVariants = await db.productVariant.findMany({
+      where: { productId },
+      select: { id: true, colorName: true },
     });
+    const colorVariants = productVariants.filter((variant) =>
+      colorsMatch(variant.colorName, colorName)
+    );
     if (colorVariants.length === 0) {
       return { error: "No variants found for that colour." };
     }
@@ -487,33 +544,45 @@ async function runProductEditAction(
       return { error: "Price override must be a valid non-negative amount." };
     }
 
-    const product = await db.product.findUnique({
-      where: { id: productId },
-      select: { slug: true },
-    });
+    const [product, catalogColors, existingVariants] = await Promise.all([
+      db.product.findUnique({
+        where: { id: productId },
+        select: { slug: true },
+      }),
+      listCatalogColors(),
+      db.productVariant.findMany({
+        where: { productId },
+        select: { id: true, colorName: true, size: true, images: true },
+      }),
+    ]);
     if (!product) {
       return { error: "Product not found." };
     }
 
-    const sku = buildVariantSku(product.slug, colorName, size);
+    const resolvedColorName = canonicalColorName(
+      colorName,
+      catalogColors,
+      existingVariants.map((variant) => variant.colorName)
+    );
+    const sku = buildVariantSku(product.slug, resolvedColorName, size);
 
-    const duplicate = await db.productVariant.findFirst({
-      where: { productId, colorName, size },
-    });
+    const duplicate = existingVariants.find(
+      (variant) => colorsMatch(variant.colorName, resolvedColorName) && variant.size === size
+    );
     if (duplicate) {
       return { error: "A variant with this colour and size already exists." };
     }
 
-    const sibling = await db.productVariant.findFirst({
-      where: { productId, colorName },
-    });
+    const sibling = existingVariants.find((variant) =>
+      colorsMatch(variant.colorName, resolvedColorName)
+    );
     const images = sibling ? parseVariantImages(sibling.images) : [];
 
     try {
       await db.productVariant.create({
         data: {
           productId,
-          colorName,
+          colorName: resolvedColorName,
           colorHex,
           size,
           sku,
@@ -546,19 +615,24 @@ async function runProductEditAction(
       return { error: "Pick at least one size." };
     }
 
-    const product = await db.product.findUnique({
-      where: { id: productId },
-      select: {
-        slug: true,
-        variants: { select: { colorName: true, size: true, images: true, sku: true } },
-      },
-    });
+    const [product, catalogColors] = await Promise.all([
+      db.product.findUnique({
+        where: { id: productId },
+        select: {
+          slug: true,
+          variants: { select: { colorName: true, size: true, images: true, sku: true } },
+        },
+      }),
+      listCatalogColors(),
+    ]);
     if (!product) {
       return { error: "Product not found." };
     }
 
     const existingKeys = new Set(
-      product.variants.map((variant) => `${variant.colorName}::${variant.size}`)
+      product.variants.map(
+        (variant) => `${variant.colorName.trim().toLowerCase()}::${variant.size}`
+      )
     );
     const existingSkus = new Set(product.variants.map((variant) => variant.sku));
 
@@ -576,31 +650,38 @@ async function runProductEditAction(
     let skippedExisting = 0;
 
     for (const color of colors) {
-      const sibling = product.variants.find((variant) => variant.colorName === color.name);
+      const resolvedName = canonicalColorName(
+        color.name,
+        catalogColors,
+        product.variants.map((variant) => variant.colorName)
+      );
+      const sibling = product.variants.find((variant) =>
+        colorsMatch(variant.colorName, resolvedName)
+      );
       const images = sibling ? parseVariantImages(sibling.images) : [];
 
       for (const size of requestedSizes) {
-        if (existingKeys.has(`${color.name}::${size}`)) {
+        if (existingKeys.has(`${resolvedName.trim().toLowerCase()}::${size}`)) {
           skippedExisting += 1;
           continue;
         }
-        const sku = buildVariantSku(product.slug, color.name, size);
+        const sku = buildVariantSku(product.slug, resolvedName, size);
         if (existingSkus.has(sku) || toCreate.some((row) => row.sku === sku)) {
           skippedExisting += 1;
           continue;
         }
         const key = `${color.name}::${size}`;
-        const rowQty = inventoryByKey[key];
+        const rowQty = inventoryByKey[key] ?? inventoryByKey[`${resolvedName}::${size}`];
         toCreate.push({
           productId,
-          colorName: color.name,
+          colorName: resolvedName,
           colorHex: color.hex,
           size,
           sku,
           inventoryQty: rowQty ?? fallbackQty,
           images,
         });
-        existingKeys.add(key);
+        existingKeys.add(`${resolvedName.trim().toLowerCase()}::${size}`);
         existingSkus.add(sku);
       }
     }
@@ -682,14 +763,13 @@ async function runProductEditAction(
       return { error: "Colour, size, and SKU are required." };
     }
 
-    const duplicate = await db.productVariant.findFirst({
-      where: {
-        productId,
-        colorName,
-        size,
-        NOT: { id: variantId },
-      },
+    const siblings = await db.productVariant.findMany({
+      where: { productId, NOT: { id: variantId } },
+      select: { id: true, colorName: true, size: true },
     });
+    const duplicate = siblings.find(
+      (variant) => colorsMatch(variant.colorName, colorName) && variant.size === size
+    );
     if (duplicate) {
       return { error: "A variant with this colour and size already exists." };
     }

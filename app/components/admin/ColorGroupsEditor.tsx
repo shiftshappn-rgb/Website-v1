@@ -25,6 +25,7 @@ export type ColorGroup = {
   colorHex: string;
   images: VariantImage[];
   variants: Array<{ size: string }>;
+  orderLineCount: number;
 };
 
 export function ColorGroupsEditor({
@@ -39,13 +40,19 @@ export function ColorGroupsEditor({
   const deleteFetcher = useFetcher<ActionResult>();
   const [selected, setSelected] = useState<string[]>([]);
   const [pending, setPending] = useState<ColorGroup[] | null>(null);
+  const [clearOrderHistory, setClearOrderHistory] = useState(false);
 
   useEffect(() => {
     if (deleteFetcher.state === "idle" && deleteFetcher.data?.success) {
       setPending(null);
       setSelected([]);
+      setClearOrderHistory(false);
     }
   }, [deleteFetcher.state, deleteFetcher.data]);
+
+  const blockedColors = pending?.filter((color) => color.orderLineCount > 0) ?? [];
+  const needsClear = blockedColors.length > 0;
+  const canDelete = Boolean(pending) && (!needsClear || clearOrderHistory);
 
   const allSelected = groups.length > 0 && selected.length === groups.length;
   const someSelected = selected.length > 0 && !allSelected;
@@ -57,9 +64,15 @@ export function ColorGroupsEditor({
     );
   }
 
+  function openDelete(colors: ColorGroup[]) {
+    setClearOrderHistory(false);
+    setPending(colors);
+  }
+
   function submitDelete(colors: ColorGroup[]) {
     const formData = new FormData();
     formData.set("intent", colors.length > 1 ? "bulk-delete-colors" : "delete-color");
+    if (clearOrderHistory) formData.set("clearOrderHistory", "1");
     for (const color of colors) {
       formData.append("colorName", color.colorName);
     }
@@ -86,7 +99,7 @@ export function ColorGroupsEditor({
           className="text-red-700"
           disabled={selected.length === 0}
           onClick={() =>
-            setPending(groups.filter((group) => selected.includes(group.colorName)))
+            openDelete(groups.filter((group) => selected.includes(group.colorName)))
           }
         >
           Delete selected{selected.length > 0 ? ` (${selected.length})` : ""}
@@ -115,14 +128,17 @@ export function ColorGroupsEditor({
           cloudName={cloudName}
           selected={selected.includes(group.colorName)}
           onSelectedChange={(checked) => toggle(group.colorName, checked)}
-          onRequestDelete={() => setPending([group])}
+          onRequestDelete={() => openDelete([group])}
         />
       ))}
 
       <AlertDialog
         open={pending != null}
         onOpenChange={(open) => {
-          if (!open && !deleting) setPending(null);
+          if (!open && !deleting) {
+            setPending(null);
+            setClearOrderHistory(false);
+          }
         }}
       >
         <AlertDialogContent>
@@ -133,6 +149,9 @@ export function ColorGroupsEditor({
             <AlertDialogDescription>
               This removes the colour{pending && pending.length > 1 ? "s" : ""}, all sizes,
               and photos from this product. It cannot be undone.
+              {needsClear
+                ? " Colours with order history stay until you unlink those order lines."
+                : null}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {pending && (
@@ -151,10 +170,33 @@ export function ColorGroupsEditor({
                       {color.variants.length === 1 ? "" : "s"}:{" "}
                       {color.variants.map((variant) => variant.size).join(", ")}
                     </p>
+                    {color.orderLineCount > 0 ? (
+                      <p className="mt-1 text-red-700">
+                        Ordered {color.orderLineCount} time
+                        {color.orderLineCount === 1 ? "" : "s"}. Delete is blocked
+                        until order history is unlinked.
+                      </p>
+                    ) : (
+                      <p className="mt-1 text-charcoal/50">No order history.</p>
+                    )}
                   </div>
                 </li>
               ))}
             </ul>
+          )}
+          {needsClear && (
+            <label className="flex items-start gap-2 rounded-lg border border-charcoal/10 bg-sand/40 px-3 py-3 text-sm text-charcoal">
+              <Checkbox
+                checked={clearOrderHistory}
+                onCheckedChange={(checked) => setClearOrderHistory(Boolean(checked))}
+                aria-label="Unlink order history so this colour can be deleted"
+              />
+              <span>
+                Unlink order history so this colour can be deleted. Past orders keep
+                the product name and colour, but they will no longer point at this
+                stock row.
+              </span>
+            </label>
           )}
           {deleteFetcher.data?.error && (
             <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
@@ -165,7 +207,7 @@ export function ColorGroupsEditor({
             <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
             <AlertDialogAction
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              disabled={deleting || !pending}
+              disabled={deleting || !canDelete}
               onClick={(event) => {
                 event.preventDefault();
                 if (pending) submitDelete(pending);

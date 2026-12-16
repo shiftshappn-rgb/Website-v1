@@ -8,7 +8,15 @@ import { useCart } from "~/lib/cart";
 import { resolveStorefrontPackUnits } from "~/lib/packs.server";
 import { allocatePrices, sortSizes } from "~/lib/sets";
 import { buildMeta, breadcrumbJsonLd, JsonLd, productJsonLd } from "~/lib/seo";
-import { cn, ctaFromHex, formatCurrency, getVariantLabel, parseVariantImages } from "~/lib/utils";
+import {
+  cn,
+  colorNameKey,
+  colorsMatch,
+  ctaFromHex,
+  formatCurrency,
+  getVariantLabel,
+  parseVariantImages,
+} from "~/lib/utils";
 
 type PieceVariant = {
   id: string;
@@ -92,27 +100,29 @@ function colorsOf(piece: { variants: PieceVariant[] }) {
   const seen = new Set<string>();
   const colors: Array<{ name: string; hex: string }> = [];
   for (const variant of piece.variants) {
-    if (seen.has(variant.colorName)) continue;
-    seen.add(variant.colorName);
+    const key = colorNameKey(variant.colorName);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
     colors.push({ name: variant.colorName, hex: variant.colorHex });
   }
   return colors;
 }
 
 function sharedColors(top: PieceProduct, pants: PieceProduct) {
-  const pantsNames = new Set(pants.variants.map((variant) => variant.colorName));
+  const pantsNames = new Set(pants.variants.map((variant) => colorNameKey(variant.colorName)));
   const seen = new Set<string>();
   const colors: Array<{ name: string; hex: string }> = [];
   for (const variant of top.variants) {
-    if (!pantsNames.has(variant.colorName) || seen.has(variant.colorName)) continue;
-    seen.add(variant.colorName);
+    const key = colorNameKey(variant.colorName);
+    if (!pantsNames.has(key) || seen.has(key)) continue;
+    seen.add(key);
     colors.push({ name: variant.colorName, hex: variant.colorHex });
   }
   return colors;
 }
 
 function sizesFor(piece: { variants: PieceVariant[] }, color: string | null) {
-  const matches = piece.variants.filter((variant) => variant.colorName === color);
+  const matches = piece.variants.filter((variant) => colorsMatch(variant.colorName, color));
   const bySize = new Map<string, PieceVariant>();
   for (const variant of matches) {
     const current = bySize.get(variant.size);
@@ -133,7 +143,7 @@ function imagesForColor(
     if (variant.images.length) return variant.images;
   }
   const match = piece.variants.find(
-    (variant) => variant.colorName === color && variant.images.length > 0
+    (variant) => colorsMatch(variant.colorName, color) && variant.images.length > 0
   );
   return match?.images ?? [];
 }
@@ -151,7 +161,7 @@ function startingProductPick(
   const colors = colorsOf(product);
   const locked =
     product.lockedColorName &&
-    colors.some((color) => color.name === product.lockedColorName)
+    colors.some((color) => colorsMatch(color.name, product.lockedColorName))
       ? product.lockedColorName
       : null;
   const color = locked ?? (colors.length === 1 ? colors[0].name : null);

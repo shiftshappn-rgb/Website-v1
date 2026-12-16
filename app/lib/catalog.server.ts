@@ -7,7 +7,13 @@ import { serializeProductCardForColor, serializeProductForCard } from "~/lib/ser
 import { notSetPieceWhere, parentSetOf, parentSetSelect } from "~/lib/set-pieces.server";
 import type { ProductCardData } from "~/lib/serialize";
 import { piecePrices } from "~/lib/sets";
-import { collectCardImages, parseVariantImages, variantsForColor } from "~/lib/utils";
+import {
+  collectCardImages,
+  colorNameKey,
+  colorsMatch,
+  parseVariantImages,
+  variantsForColor,
+} from "~/lib/utils";
 
 export const productCardSelect = {
   id: true,
@@ -90,25 +96,27 @@ function sharedColorList(
   top: Array<{ colorName: string; colorHex: string; images: unknown }>,
   pants: Array<{ colorName: string; colorHex: string; images: unknown }>
 ) {
-  const pantsColors = new Set(pants.map((variant) => variant.colorName));
+  const pantsColors = new Set(pants.map((variant) => colorNameKey(variant.colorName)));
   const seen = new Set<string>();
   const colors: Array<{ name: string; hex: string }> = [];
 
   function add(variant: { colorName: string; colorHex: string }) {
-    if (seen.has(variant.colorName)) return;
-    seen.add(variant.colorName);
+    const key = colorNameKey(variant.colorName);
+    if (!key || seen.has(key)) return;
+    seen.add(key);
     colors.push({ name: variant.colorName, hex: variant.colorHex });
   }
 
   function hasImages(colorName: string) {
     return [...top, ...pants].some(
       (variant) =>
-        variant.colorName === colorName && parseVariantImages(variant.images).length > 0
+        colorsMatch(variant.colorName, colorName) &&
+        parseVariantImages(variant.images).length > 0
     );
   }
 
   for (const variant of top) {
-    if (pantsColors.has(variant.colorName)) add(variant);
+    if (pantsColors.has(colorNameKey(variant.colorName))) add(variant);
   }
   for (const variant of [...top, ...pants]) {
     if (hasImages(variant.colorName)) add(variant);

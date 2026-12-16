@@ -72,8 +72,9 @@ function distinctColors(
   const seen = new Set<string>();
   const colors: PackCatalogColor[] = [];
   for (const variant of variants) {
-    if (seen.has(variant.colorName)) continue;
-    seen.add(variant.colorName);
+    const key = variant.colorName.trim().toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
     colors.push({ name: variant.colorName, hex: variant.colorHex });
   }
   return colors;

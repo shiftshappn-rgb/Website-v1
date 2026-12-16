@@ -21,7 +21,14 @@ import { buildMeta, breadcrumbJsonLd, JsonLd, productJsonLd } from "~/lib/seo";
 import { cloudinaryImageUrl } from "~/lib/cloudinary";
 import { serializeProductForCard } from "~/lib/serialize.server";
 import { DEFAULT_LENGTH_GUIDE } from "~/lib/size-chart";
-import { cn, ctaFromHex, formatCurrency, parseVariantImages } from "~/lib/utils";
+import {
+  cn,
+  colorNameKey,
+  colorsMatch,
+  ctaFromHex,
+  formatCurrency,
+  parseVariantImages,
+} from "~/lib/utils";
 
 type PieceVariant = {
   id: string;
@@ -102,21 +109,22 @@ export async function loader({ params, request }: Route.LoaderArgs) {
 
   const top = toPiece(topLink);
   const pants = toPiece(pantsLink);
-  const pantsColors = new Set(pants.variants.map((variant) => variant.colorName));
+  const pantsColors = new Set(pants.variants.map((variant) => colorNameKey(variant.colorName)));
   const colors: Array<{ name: string; hex: string }> = [];
   const seen = new Set<string>();
   function addColor(variant: { colorName: string; colorHex: string }) {
-    if (seen.has(variant.colorName)) return;
-    seen.add(variant.colorName);
+    const key = colorNameKey(variant.colorName);
+    if (!key || seen.has(key)) return;
+    seen.add(key);
     colors.push({ name: variant.colorName, hex: variant.colorHex });
   }
   function colorHasImages(colorName: string) {
     return [...top.variants, ...pants.variants].some(
-      (variant) => variant.colorName === colorName && variant.images.length > 0
+      (variant) => colorsMatch(variant.colorName, colorName) && variant.images.length > 0
     );
   }
   for (const variant of top.variants) {
-    if (pantsColors.has(variant.colorName)) addColor(variant);
+    if (pantsColors.has(colorNameKey(variant.colorName))) addColor(variant);
   }
   for (const variant of [...top.variants, ...pants.variants]) {
     if (colorHasImages(variant.colorName)) addColor(variant);
@@ -215,7 +223,9 @@ export async function loader({ params, request }: Route.LoaderArgs) {
     wearWith: wearWithRows.map(serializeProductForCard)[0] ?? null,
     cloudName: process.env.CLOUDINARY_CLOUD_NAME,
     initialColor:
-      (requested && colors.some((color) => color.name === requested) ? requested : null) ??
+      (requested && colors.some((color) => colorsMatch(color.name, requested))
+        ? colors.find((color) => colorsMatch(color.name, requested))!.name
+        : null) ??
       colors.find((color) => colorHasImages(color.name))?.name ??
       colors[0]?.name ??
       null,
@@ -280,7 +290,7 @@ async function handleAction({ request, params }: Route.ActionArgs) {
 }
 
 function sizesFor(piece: Piece, color: string | null) {
-  const matches = piece.variants.filter((variant) => variant.colorName === color);
+  const matches = piece.variants.filter((variant) => colorsMatch(variant.colorName, color));
   const bySize = new Map<string, PieceVariant>();
   for (const variant of matches) {
     const current = bySize.get(variant.size);
@@ -302,8 +312,9 @@ export default function SetDetail({ loaderData }: Route.ComponentProps) {
   const [activeImage, setActiveImage] = useState(0);
 
   const selectedColor =
-    searchParams.get("color") && set.colors.some((color) => color.name === searchParams.get("color"))
-      ? searchParams.get("color")
+    searchParams.get("color") &&
+    set.colors.some((color) => colorsMatch(color.name, searchParams.get("color")))
+      ? set.colors.find((color) => colorsMatch(color.name, searchParams.get("color")))!.name
       : initialColor;
 
   const topSizes = useMemo(() => sizesFor(set.top, selectedColor), [set.top, selectedColor]);
@@ -431,7 +442,7 @@ export default function SetDetail({ loaderData }: Route.ComponentProps) {
       : [];
 
   const ctaStyle = ctaFromHex(
-    set.colors.find((color) => color.name === selectedColor)?.hex
+    set.colors.find((color) => colorsMatch(color.name, selectedColor))?.hex
   );
 
   return (

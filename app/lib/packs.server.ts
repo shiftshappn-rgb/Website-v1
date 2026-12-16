@@ -4,7 +4,7 @@ import { productCardSelect } from "~/lib/catalog.server";
 import { serializeProductForCard } from "~/lib/serialize.server";
 import type { ProductCardData } from "~/lib/serialize";
 import { allocatePrices } from "~/lib/sets";
-import { collectCardImages, parseVariantImages } from "~/lib/utils";
+import { collectCardImages, colorNameKey, colorsMatch, parseVariantImages } from "~/lib/utils";
 
 export async function loadAccessoryProducts(): Promise<ProductCardData[]> {
   const db = tryDb();
@@ -26,7 +26,7 @@ function firstVariantImage(
   if (preferredColor) {
     const match = variants.find(
       (variant) =>
-        variant.colorName === preferredColor &&
+        colorsMatch(variant.colorName, preferredColor) &&
         parseVariantImages(variant.images).length > 0
     );
     const matched = match ? parseVariantImages(match.images)[0] : null;
@@ -49,7 +49,7 @@ function firstPieceImage(
   if (withImages.length === 0) return null;
 
   const locked = piece.lockedColorName
-    ? withImages.find((variant) => variant.colorName === piece.lockedColorName)
+    ? withImages.find((variant) => colorsMatch(variant.colorName, piece.lockedColorName))
     : null;
 
   const preferred =
@@ -76,12 +76,12 @@ function collectPackColors(
 
   for (const piece of pieces) {
     if (piece.lockedColorName) {
-      const key = piece.lockedColorName.toLowerCase();
+      const key = colorNameKey(piece.lockedColorName);
       if (!seen.has(key)) {
         seen.add(key);
         const hex =
           piece.lockedColorHex ||
-          piece.variants.find((v) => v.colorName === piece.lockedColorName)
+          piece.variants.find((v) => colorsMatch(v.colorName, piece.lockedColorName))
             ?.colorHex ||
           "#ccc";
         colors.push({ name: piece.lockedColorName, hex });
@@ -89,7 +89,7 @@ function collectPackColors(
       continue;
     }
     for (const variant of piece.variants) {
-      const key = variant.colorName.toLowerCase();
+      const key = colorNameKey(variant.colorName);
       if (seen.has(key)) continue;
       seen.add(key);
       colors.push({ name: variant.colorName, hex: variant.colorHex });
@@ -188,7 +188,9 @@ export function resolveStorefrontPackUnits(items: PackItemRow[]): StorefrontPack
       const lockedName = item.lockedColorName?.trim() || null;
       const hasLocked =
         lockedName &&
-        item.product.variants.some((variant) => variant.colorName === lockedName);
+        item.product.variants.some((variant) =>
+          colorsMatch(variant.colorName, lockedName)
+        );
       units.push({
         kind: "product",
         id: item.product.id,

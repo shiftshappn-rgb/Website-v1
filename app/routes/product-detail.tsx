@@ -37,6 +37,7 @@ import {
   cn,
   ctaFromHex,
   formatCurrency,
+  colorsMatch,
   getVariantLabel,
 } from "~/lib/utils";
 
@@ -196,7 +197,7 @@ export default function ProductDetail({ loaderData }: Route.ComponentProps) {
     resolveInitialColor(colors, initialColor)
   );
   const sizesForColor = useMemo(
-    () => product.variants.filter((v) => v.colorName === selectedColor),
+    () => product.variants.filter((v) => colorsMatch(v.colorName, selectedColor)),
     [product.variants, selectedColor]
   );
   const [selectedSize, setSelectedSize] = useState(() =>
@@ -208,12 +209,12 @@ export default function ProductDetail({ loaderData }: Route.ComponentProps) {
   const [quantity, setQuantity] = useState(1);
   const [chartOpen, setChartOpen] = useState(false);
   const selectedVariant = product.variants.find(
-    (v) => v.colorName === selectedColor && v.size === selectedSize
+    (v) => colorsMatch(v.colorName, selectedColor) && v.size === selectedSize
   );
 
   const images = useMemo(() => {
     const forColor = product.variants.find(
-      (v) => v.colorName === selectedColor && v.images.length > 0
+      (v) => colorsMatch(v.colorName, selectedColor) && v.images.length > 0
     );
     if (forColor) return forColor.images;
     const fromVariants = product.variants.flatMap((v) => v.images).slice(0, 8);
@@ -306,7 +307,7 @@ export default function ProductDetail({ loaderData }: Route.ComponentProps) {
         : `${formatCurrency(displayPrice)} · Add to bag`;
 
   const ctaStyle = ctaFromHex(
-    colors.find((color) => color.colorName === selectedColor)?.colorHex
+    colors.find((color) => colorsMatch(color.colorName, selectedColor))?.colorHex
   );
 
   return (

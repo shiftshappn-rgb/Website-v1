@@ -1,4 +1,4 @@
-import type { VariantImage } from "~/lib/utils";
+import { colorNameKey, type VariantImage } from "~/lib/utils";
 
 export type ProductCardData = {
   id: string;
@@ -62,8 +62,9 @@ export function getProductColors(
 ) {
   const seen = new Set<string>();
   return product.variants.filter((v) => {
-    if (seen.has(v.colorName)) return false;
-    seen.add(v.colorName);
+    const key = colorNameKey(v.colorName);
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
     return true;
   });
 }
