@@ -35,6 +35,19 @@ export function getVariantPrice(
   return priceOverride ?? basePrice;
 }
 
+/** Case-insensitive key so "Nightshift black" and "NightShift Black" pair as one colour. */
+export function colorNameKey(name: string | null | undefined): string {
+  return (name ?? "").trim().toLowerCase();
+}
+
+export function colorsMatch(
+  a: string | null | undefined,
+  b: string | null | undefined
+): boolean {
+  const left = colorNameKey(a);
+  return Boolean(left) && left === colorNameKey(b);
+}
+
 export function getVariantLabel(
   colorName: string,
   size: string,
@@ -83,7 +96,8 @@ export function variantsForColor<T extends { colorName: string; images: unknown 
   if (!color) return variants;
   const match = variants.filter(
     (variant) =>
-      variant.colorName === color && parseVariantImages(variant.images).length > 0
+      colorsMatch(variant.colorName, color) &&
+      parseVariantImages(variant.images).length > 0
   );
   return match.length > 0 ? match : variants;
 }

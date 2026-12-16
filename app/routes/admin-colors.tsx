@@ -10,7 +10,7 @@ import {
   parseColorHex,
 } from "~/lib/catalog-colors.server";
 import { requireAdmin } from "~/lib/session.server";
-import { slugify } from "~/lib/utils";
+import { colorsMatch, slugify } from "~/lib/utils";
 
 export async function loader({ request }: Route.LoaderArgs) {
   if (!isDatabaseAvailable()) {
@@ -67,10 +67,10 @@ export async function action({ request }: Route.ActionArgs) {
 
     if (previous.name !== name || previous.hex !== hex) {
       const variants = await db.productVariant.findMany({
-        where: { colorName: previous.name },
-        select: { id: true },
+        select: { id: true, colorName: true },
       });
       for (const variant of variants) {
+        if (!colorsMatch(variant.colorName, previous.name)) continue;
         await db.productVariant.update({
           where: { id: variant.id },
           data: { colorName: name, colorHex: hex },
@@ -81,12 +81,19 @@ export async function action({ request }: Route.ActionArgs) {
     return redirect("/admin/colors");
   }
 
-  const duplicate = await db.catalogColor.findFirst({
-    where: { OR: [{ name }, { slug }] },
-  });
-  if (duplicate) {
-    return { error: "A colour with that name already exists." };
-  }
+    const existingColors = await db.catalogColor.findMany({
+      select: { name: true, slug: true },
+    });
+    const duplicate = existingColors.find(
+      (color) => colorsMatch(color.name, name) || color.slug === slug
+    );
+    if (duplicate) {
+      return {
+        error: colorsMatch(duplicate.name, name)
+          ? `“${duplicate.name}” already exists. Use that spelling instead of creating a second colour.`
+          : "A colour with that name already exists.",
+      };
+    }
 
   await db.catalogColor.create({
     data: { name, slug, hex, sortOrder },

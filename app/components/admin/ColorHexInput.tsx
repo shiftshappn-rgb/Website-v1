@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { cn } from "~/lib/utils";
+import { cn, colorsMatch } from "~/lib/utils";
 
 export function ColorHexInput({
   name,
@@ -61,7 +61,7 @@ export function ColorHexInput({
       {palette.length > 0 && !compact ? (
         <div className="flex flex-wrap gap-1.5 pt-1">
           {palette.map((color) => {
-            const selected = colorName === color.name;
+            const selected = colorsMatch(colorName, color.name);
             return (
               <button
                 key={color.id}

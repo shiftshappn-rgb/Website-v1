@@ -33,8 +33,9 @@ function toProductSummary(product: (typeof demoProducts)[number]): ProductSummar
   const seen = new Set<string>();
   const colors = product.variants
     .filter((variant) => {
-      if (seen.has(variant.colorName)) return false;
-      seen.add(variant.colorName);
+      const key = variant.colorName.trim().toLowerCase();
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
       return true;
     })
     .map((variant) => ({ name: variant.colorName, hex: variant.colorHex }));

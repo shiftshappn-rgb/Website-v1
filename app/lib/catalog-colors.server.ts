@@ -1,5 +1,5 @@
 import { CATALOG_COLORS } from "~/lib/product-catalog";
-import { slugify } from "~/lib/utils";
+import { colorsMatch, slugify } from "~/lib/utils";
 import { createEach, tryDb } from "~/db.server";
 
 export type CatalogColorOption = {
@@ -119,4 +119,17 @@ export async function ensureCatalogColors() {
 
 export function parseColorHex(value: string) {
   return normalizeHex(value);
+}
+
+/** Prefer the catalog spelling, then an existing product colour with the same letters. */
+export function canonicalColorName(
+  name: string,
+  catalog: Array<{ name: string }>,
+  existingNames: string[] = []
+): string {
+  const trimmed = name.trim();
+  const catalogHit = catalog.find((color) => colorsMatch(color.name, trimmed));
+  if (catalogHit) return catalogHit.name;
+  const existing = existingNames.find((color) => colorsMatch(color, trimmed));
+  return existing ?? trimmed;
 }

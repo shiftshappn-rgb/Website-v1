@@ -30,6 +30,7 @@ export type EditVariant = {
   priceOverride: number | null;
   inventoryQty: number;
   images: VariantImage[];
+  orderLineCount: number;
 };
 
 export function VariantsEditor({ variants }: { variants: EditVariant[] }) {

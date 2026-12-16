@@ -9,7 +9,7 @@ import {
   ACCESSORY_DEFAULT_SIZE,
 } from "~/lib/accessories";
 import { buildVariantSku, CATALOG_SIZES } from "~/lib/product-catalog";
-import { cn } from "~/lib/utils";
+import { cn, colorNameKey } from "~/lib/utils";
 
 const ACCESSORY_SIZES = [ACCESSORY_DEFAULT_SIZE, ...CATALOG_SIZES] as const;
 
@@ -43,7 +43,7 @@ const MODES: Array<{ id: Mode; label: string; hint: string }> = [
 ];
 
 function inventoryKey(colorName: string, size: string) {
-  return `${colorName}::${size}`;
+  return `${colorNameKey(colorName)}::${size}`;
 }
 
 export function AddVariantForm({

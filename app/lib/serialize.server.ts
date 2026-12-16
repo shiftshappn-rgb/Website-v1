@@ -1,6 +1,8 @@
 import type { Prisma } from "@prisma/client";
 import {
   collectCardImages,
+  colorNameKey,
+  colorsMatch,
   getVariantPrice,
   parseVariantImages,
   variantsForColor,
@@ -110,13 +112,17 @@ export function serializeProductCardForColor(
   const prices: number[] = [];
   for (const v of product.variants) {
     prices.push(getVariantPrice(basePrice, serializeDecimal(v.priceOverride)));
-    if (!seen.has(v.colorName)) {
-      seen.add(v.colorName);
+    const key = colorNameKey(v.colorName);
+    if (key && !seen.has(key)) {
+      seen.add(key);
       colors.push({ name: v.colorName, hex: v.colorHex });
     }
   }
 
-  const color = selectedColor && seen.has(selectedColor) ? selectedColor : null;
+  const color =
+    selectedColor && colors.some((item) => colorsMatch(item.name, selectedColor))
+      ? colors.find((item) => colorsMatch(item.name, selectedColor))!.name
+      : null;
   const images = collectCardImages([variantsForColor(product.variants, color)], product.name);
 
   return {
