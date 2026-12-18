@@ -50,7 +50,9 @@ export const demoHomepageBlocks: DemoHomepageBlock[] = [
     content: {
       items: [
         "shiftshappn",
-        "canadian made",
+        "canadian owned",
+        "designed in halifax",
+        "hst included in pricing",
         "4-way stretch",
         "pockets that work",
         "built for the shift",
@@ -156,7 +158,7 @@ export const demoHomepageBlocks: DemoHomepageBlock[] = [
       body: "Digital codes for new grads, night-shift friends, or your whole unit. Redeem on any order.",
       ctaLabel: "Shop gift cards",
       ctaLink: "/gift-cards",
-      amounts: [50, 100, 150],
+      amounts: [30, 50, 100, 200, 300],
       previewAmount: 100,
     },
   },
@@ -226,7 +228,7 @@ export const demoHomepageBlocks: DemoHomepageBlock[] = [
     isActive: true,
     content: {
       items: [
-        { label: "Canadian made", icon: "map-pin" },
+        { label: "Canadian owned", icon: "map-pin" },
         { label: "Extra pockets", icon: "layers" },
         { label: "Quick-dry", icon: "droplets" },
         { label: "Pet hair-proof", icon: "shield" },
