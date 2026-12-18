@@ -8,7 +8,7 @@ export function meta({}: Route.MetaArgs) {
   return buildMeta({
     title: "Shop all — shiftshappn",
     description:
-      "Browse scrub sets, underscrubs, and accessories — soft stretch, Canadian made.",
+      "Browse scrub sets, underscrubs, and accessories — soft stretch, Canadian owned.",
     path: "/shop",
   });
 }

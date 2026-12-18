@@ -1,4 +1,4 @@
-export const DEFAULT_GIFT_CARD_DENOMINATIONS = [50, 75, 100, 150, 200, 250];
+export const DEFAULT_GIFT_CARD_DENOMINATIONS = [30, 50, 100, 200, 300];
 
 export type GiftCardShopSettings = {
   sellEnabled: boolean;

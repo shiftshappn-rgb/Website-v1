@@ -40,7 +40,7 @@ export function meta(): Route.MetaDescriptors {
     {
       name: "description",
       content:
-        "Soft, stretch scrubs with pockets that actually hold what you carry. Canadian made. Free Shift Drop in Halifax.",
+        "Soft, stretch scrubs with pockets that actually hold what you carry. Canadian owned. Free Shift Drop in Halifax.",
     },
     { name: "theme-color", content: "#1d4e78" },
   ];

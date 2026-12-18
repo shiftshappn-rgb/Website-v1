@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import { useScrollReveal } from "~/lib/use-scroll-reveal";
 import { GiftCardFan } from "~/components/storefront/GiftCardFan";
+import { DEFAULT_GIFT_CARD_DENOMINATIONS } from "~/lib/gift-card.shared";
 import { formatCurrency } from "~/lib/utils";
 import type { BlockCommonProps, GiftCardBannerContent } from "./types";
 
@@ -11,7 +12,7 @@ export function GiftCardBannerBlock({
   const fanAmounts =
     content.amounts && content.amounts.length > 0
       ? content.amounts
-      : [50, 75, 100, 150, 200];
+      : DEFAULT_GIFT_CARD_DENOMINATIONS;
 
   return (
     <section ref={revealRef} className="bg-sand px-4 py-8 sm:px-10 lg:px-14 lg:py-10">

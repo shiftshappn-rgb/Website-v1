@@ -103,8 +103,7 @@ function FanCard({
 }
 
 function buildAmounts(amounts: number[], count: number) {
-  if (amounts.length >= count) return amounts.slice(0, count);
-  return [...amounts, 50, 75, 100, 150, 200].slice(0, count);
+  return [...new Set(amounts)].slice(0, count);
 }
 
 export function GiftCardFan({
@@ -116,8 +115,7 @@ export function GiftCardFan({
 }) {
   const desktopCards = buildAmounts(amounts, 5);
   // Prefer middle denominations on small screens so the fan stays readable.
-  const mobileSource =
-    amounts.length >= 3 ? amounts : desktopCards;
+  const mobileSource = desktopCards;
   const mobileMid = Math.floor(mobileSource.length / 2);
   const mobileCards =
     mobileSource.length <= 3

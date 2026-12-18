@@ -20,7 +20,7 @@ export function meta(): Route.MetaDescriptors {
   return buildMeta({
     title: "shiftshappn — Premium Canadian Medical Scrubs",
     description:
-      "Soft, stretch scrubs with pockets that actually hold what you carry. Canadian made. Free Shift Drop in Halifax.",
+      "Soft, stretch scrubs with pockets that actually hold what you carry. Canadian owned. Free Shift Drop in Halifax.",
     path: "/",
   });
 }
