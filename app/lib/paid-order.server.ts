@@ -6,7 +6,10 @@ import {
   formatDeliveryDateLabel,
   prismaDateToIso,
 } from "~/lib/delivery-schedule";
-import { sendOrderConfirmationEmail } from "~/lib/email.server";
+import {
+  sendNewOrderNotificationEmail,
+  sendOrderConfirmationEmail,
+} from "~/lib/email.server";
 import { resolveReviewTargetsFromOrder } from "~/lib/review-targets.server";
 import { groupOrderLines } from "~/lib/order-line-groups";
 import { formatCurrency } from "~/lib/utils";
@@ -316,12 +319,9 @@ export async function deliverOrderConfirmation(db: Db, orderId: string) {
       ? null
       : readShippingAddress(order.shippingAddress);
 
-    const sent = await sendOrderConfirmationEmail({
-      to: order.email,
+    const emailDetails = {
       orderNumber: order.orderNumber,
       total: formatCurrency(Number(order.total)),
-      tax: formatCurrency(Number(order.tax)),
-      taxAmount: Number(order.tax),
       deliveryCode: isGiftCardsOnly ? null : order.deliveryCode,
       siteName: isGiftCardsOnly ? null : order.deliveryLocation?.name ?? null,
       deliveryDate: deliveryDateIso
@@ -332,12 +332,6 @@ export async function deliverOrderConfirmation(db: Db, orderId: string) {
         ? null
         : shippingMethodLabel(order.shippingMethod),
       shippingAddress,
-      handover: isGiftCardsOnly
-        ? "Your e-gift card code(s) are on the way by email. Redeem them at checkout anytime."
-        : isDrop
-          ? "We bring the order to the site in your chosen window. Someone on the unit receives it. Show your delivery code to confirm handover."
-          : "Show your delivery code when you receive your order so we can mark it fulfilled.",
-      reviewTargets,
       items: groupOrderLines(
         order.items.map((item) => ({
           productName: item.productName,
@@ -376,7 +370,27 @@ export async function deliverOrderConfirmation(db: Db, orderId: string) {
           },
         ];
       }),
-    });
+    };
+
+    const [sent] = await Promise.all([
+      sendOrderConfirmationEmail({
+        ...emailDetails,
+        to: order.email,
+        tax: formatCurrency(Number(order.tax)),
+        taxAmount: Number(order.tax),
+        handover: isGiftCardsOnly
+          ? "Your e-gift card code(s) are on the way by email. Redeem them at checkout anytime."
+          : isDrop
+            ? "We bring the order to the site in your chosen window. Someone on the unit receives it. Show your delivery code to confirm handover."
+            : "Show your delivery code when you receive your order so we can mark it fulfilled.",
+        reviewTargets,
+      }),
+      sendNewOrderNotificationEmail({
+        ...emailDetails,
+        orderId: order.id,
+        customerEmail: order.email,
+      }),
+    ]);
 
     if (!sent) return false;
 

@@ -1,5 +1,5 @@
 import { useState, type CSSProperties } from "react";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Check } from "lucide-react";
 import { Link } from "react-router";
 import { HERO_COPY, HERO_IMAGES } from "~/lib/hero-media";
 import { HeroEcgLine } from "./HeroEcgLine";
@@ -36,6 +36,34 @@ function WordmarkLetters({
         </span>
       ))}
     </span>
+  );
+}
+
+function HstSeal() {
+  return (
+    <div className="hero-hst-seal" aria-hidden>
+      <div className="relative aspect-square rounded-full bg-gold text-charcoal shadow-[0_18px_40px_-14px_rgba(15,23,36,0.55)]">
+        <svg viewBox="0 0 200 200" className="hero-hst-seal-ring absolute inset-0 h-full w-full">
+          <defs>
+            <path
+              id="hero-hst-seal-ring"
+              d="M100,100 m-76,0 a76,76 0 1,1 152,0 a76,76 0 1,1 -152,0"
+            />
+          </defs>
+          <text className="fill-current text-[15.5px] font-bold uppercase tracking-[0.2em]">
+            <textPath href="#hero-hst-seal-ring">
+              The price you see · is the price you pay ·
+            </textPath>
+          </text>
+        </svg>
+        <div className="absolute inset-[23%] flex flex-col items-center justify-center rounded-full border border-dashed border-charcoal/35 text-center leading-none">
+          <span className="text-[1.35em] font-black tracking-tight">HST</span>
+          <span className="mt-[0.2em] text-[0.42em] font-bold uppercase tracking-[0.16em]">
+            Included
+          </span>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -96,7 +124,11 @@ export function HeroBlock({
                   : "w-[min(72%,46rem)] sm:w-[min(62%,52rem)]"
               }`}
             >
-              <div className="hero-model-floor hero-model-floor--right" />
+              <div
+                className={`hero-model-floor hero-model-floor--right${
+                  images.length >= 3 ? " hero-model-floor--trio" : ""
+                }`}
+              />
               <div
                 className={`hero-model-shell hero-model-shell--right absolute inset-0${
                   images.length >= 3 ? " hero-model-shell--trio" : ""
@@ -133,12 +165,22 @@ export function HeroBlock({
           aria-hidden
         />
 
+        <HstSeal />
+
         {/* Foreground controls — unchanged */}
         <div className="absolute inset-x-0 bottom-0 z-40 flex flex-col justify-end p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-10 lg:p-14">
           <div className="flex flex-col items-start gap-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between sm:gap-6">
             <div className="max-w-xl">
-              <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.28em] text-white/85 sm:mb-4 sm:text-xs sm:tracking-[0.34em]">
-                {eyebrow}
+              <p className="sr-only">{eyebrow}</p>
+              <p
+                className={`mb-3 flex w-fit items-center gap-2 rounded-full ${
+                  audience === "men" ? "bg-white/15 ring-1 ring-white/25" : "bg-navy/90"
+                } py-1.5 pl-1.5 pr-4 text-[10px] font-bold uppercase tracking-[0.14em] text-white shadow-[0_10px_24px_-12px_rgba(15,23,36,0.6)] sm:mb-4 sm:text-xs sm:tracking-[0.16em]`}
+              >
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-gold text-charcoal">
+                  <Check className="h-3 w-3" strokeWidth={3} aria-hidden />
+                </span>
+                HST included in every price
               </p>
               <Link
                 to={model.href}

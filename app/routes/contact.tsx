@@ -63,7 +63,7 @@ async function handleAction({ request }: Route.ActionArgs) {
     return data(
       {
         error:
-          "We couldn't send your message right now. Please email hello@shiftshappn.com.",
+          "We couldn't send your message right now. Please email shiftshappn@gmail.com.",
       },
       { status: 503 }
     );
@@ -107,7 +107,7 @@ export default function Contact({ actionData }: Route.ComponentProps) {
 
       <div className="mt-12 pt-8 border-t border-charcoal/10 text-sm text-charcoal/70">
         <p className="font-medium text-charcoal mb-2">Other ways to reach us</p>
-        <p>Email: hello@shiftshappn.com</p>
+        <p>Email: shiftshappn@gmail.com</p>
         <p className="mt-1">Hours: Mon–Fri, 9am–5pm ET</p>
       </div>
     </div>

@@ -423,6 +423,53 @@ h1, h2 {
   width: min(70%, 28rem);
 }
 
+@media (min-width: 640px) {
+  .hero-model-shell--trio {
+    justify-content: flex-end;
+    padding-right: clamp(1rem, 4vw, 3.5rem);
+  }
+
+  .hero-model-floor--trio {
+    right: 30%;
+  }
+}
+
+.hero-hst-seal {
+  position: absolute;
+  z-index: 45;
+  left: 44%;
+  top: 15%;
+  width: clamp(5.5rem, 9.5vw, 9rem);
+  font-size: clamp(1.15rem, 2.05vw, 2rem);
+  translate: -50% 0;
+  rotate: -8deg;
+  pointer-events: none;
+  animation: heroSealIn 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: 1.1s;
+}
+
+.hero-hst-seal-ring {
+  transform-origin: center;
+  animation: heroSealSpin 30s linear infinite;
+}
+
+@keyframes heroSealIn {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes heroSealSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 @keyframes heroEcgDraw {
   from {
     stroke-dashoffset: 1;
@@ -550,6 +597,15 @@ h1, h2 {
   .hero-model--back {
     margin-left: -8%;
   }
+
+  .hero-hst-seal {
+    left: auto;
+    right: 1rem;
+    top: 7.75rem;
+    width: 4rem;
+    font-size: 0.85rem;
+    translate: none;
+  }
 }
 
 .menu-ribbon {
@@ -608,6 +664,8 @@ h1, h2 {
   .is-visible .animate-icon-pulse,
   .hero-letter,
   .hero-ecg-path,
+  .hero-hst-seal,
+  .hero-hst-seal-ring,
   .hero-model-shell--right {
     animation: none !important;
     opacity: 1 !important;
