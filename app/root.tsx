@@ -6,6 +6,7 @@ import {
   Scripts,
   ScrollRestoration,
 } from "react-router";
+import { Analytics, type BeforeSendEvent } from "@vercel/analytics/react";
 import type { Route } from "./+types/root";
 import { ErrorPage } from "~/components/ErrorPage";
 import { NotFoundPage } from "~/components/storefront/NotFoundPage";
@@ -69,8 +70,18 @@ export function Layout({ children }: { children: React.ReactNode }) {
   );
 }
 
+// Keep staff traffic out of the visitor numbers.
+function skipAdminPages(event: BeforeSendEvent) {
+  return new URL(event.url).pathname.startsWith("/admin") ? null : event;
+}
+
 export default function App() {
-  return <Outlet />;
+  return (
+    <>
+      <Outlet />
+      <Analytics beforeSend={skipAdminPages} />
+    </>
+  );
 }
 
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {

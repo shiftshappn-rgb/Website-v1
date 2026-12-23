@@ -55,7 +55,7 @@ function getFromAddress() {
 
 export function getSupportEmail() {
   return (
-    env("SUPPORT_EMAIL") || env("CONTACT_EMAIL") || gmailCredentials()?.user || "hello@shiftshappn.com"
+    env("SUPPORT_EMAIL") || env("CONTACT_EMAIL") || gmailCredentials()?.user || "shiftshappn@gmail.com"
   );
 }
 
@@ -195,54 +195,43 @@ function escapeHtml(value: string) {
     .replace(/"/g, "&quot;");
 }
 
-export async function sendOrderConfirmationEmail({
-  to,
-  orderNumber,
-  total,
-  tax,
-  taxAmount = 0,
-  deliveryCode,
-  items,
-  siteName,
-  deliveryDate,
-  timeWindow,
-  shippingMethod,
-  shippingAddress,
-  handover,
-  reviewTargets,
-}: {
-  to: string;
-  orderNumber: string;
-  total: string;
-  tax: string;
-  /** When 0, email shows “Inclusive of tax” instead of a tax line. */
-  taxAmount?: number;
-  deliveryCode?: string | null;
-  items: Array<{ name: string; quantity: number; price: string }>;
+type OrderEmailItem = { name: string; quantity: number; price: string };
+
+type OrderEmailAddress = {
+  name?: string | null;
+  line1?: string | null;
+  line2?: string | null;
+  city?: string | null;
+  province?: string | null;
+  postalCode?: string | null;
+  country?: string | null;
+  phone?: string | null;
+};
+
+type OrderDeliveryDetails = {
   siteName?: string | null;
   deliveryDate?: string | null;
   timeWindow?: string | null;
   shippingMethod?: string | null;
-  shippingAddress?: {
-    name?: string | null;
-    line1?: string | null;
-    line2?: string | null;
-    city?: string | null;
-    province?: string | null;
-    postalCode?: string | null;
-    country?: string | null;
-    phone?: string | null;
-  } | null;
-  handover?: string | null;
-  reviewTargets?: Array<{ label: string; href: string }>;
-}): Promise<boolean> {
-  const itemsHtml = items
+  shippingAddress?: OrderEmailAddress | null;
+};
+
+function orderItemsHtml(items: OrderEmailItem[]) {
+  return items
     .map(
       (item) =>
         `<tr><td style="padding:8px 0">${escapeHtml(item.name)} × ${item.quantity}</td><td style="padding:8px 0;text-align:right">${escapeHtml(item.price)}</td></tr>`
     )
     .join("");
+}
 
+function orderDeliveryDetailsHtml({
+  siteName,
+  deliveryDate,
+  timeWindow,
+  shippingMethod,
+  shippingAddress,
+}: OrderDeliveryDetails) {
   const detailRows: string[] = [];
   if (siteName) {
     detailRows.push(
@@ -293,13 +282,93 @@ export async function sendOrderConfirmationEmail({
     );
   }
 
-  const deliveryDetailsHtml =
-    detailRows.length > 0
-      ? `<div style="margin:24px 0;padding:20px;background:#F6F1E9;border-radius:12px">
+  return detailRows.length > 0
+    ? `<div style="margin:24px 0;padding:20px;background:#F6F1E9;border-radius:12px">
           <p style="margin:0 0 12px;font-size:13px;font-weight:600;color:#1D4E78;letter-spacing:0.04em;text-transform:uppercase">Delivery details</p>
           <table style="width:100%;border-collapse:collapse;font-size:14px">${detailRows.join("")}</table>
         </div>`
-      : "";
+    : "";
+}
+
+/** Tells the shop inbox a new paid order came in. Replies go to the customer. */
+export async function sendNewOrderNotificationEmail({
+  orderId,
+  orderNumber,
+  customerEmail,
+  total,
+  deliveryCode,
+  items,
+  ...delivery
+}: OrderDeliveryDetails & {
+  orderId: string;
+  orderNumber: string;
+  customerEmail: string;
+  total: string;
+  deliveryCode?: string | null;
+  items: OrderEmailItem[];
+}): Promise<boolean> {
+  const appUrl = process.env.APP_URL ?? "http://localhost:5173";
+  const customerName = delivery.shippingAddress?.name;
+  const phone = delivery.shippingAddress?.phone;
+
+  return sendEmail({
+    to: getSupportEmail(),
+    replyTo: customerEmail,
+    label: "new order notification",
+    subject: `🛍 New order ${orderNumber} — ${total} CAD`,
+    html: `
+      <div style="font-family:sans-serif;max-width:600px;margin:0 auto;color:#1C2B36">
+        <h1 style="color:#1D4E78;font-family:serif">New order ${escapeHtml(orderNumber)}</h1>
+        <p style="margin:0 0 4px"><strong>Customer:</strong> ${customerName ? `${escapeHtml(customerName)} · ` : ""}<a href="mailto:${escapeHtml(customerEmail)}">${escapeHtml(customerEmail)}</a></p>
+        ${phone ? `<p style="margin:0 0 4px"><strong>Phone:</strong> ${escapeHtml(phone)}</p>` : ""}
+        ${deliveryCode ? `<p style="margin:0 0 4px"><strong>Delivery code:</strong> ${escapeHtml(deliveryCode)}</p>` : ""}
+        ${orderDeliveryDetailsHtml(delivery)}
+        <table style="width:100%;border-collapse:collapse;margin:24px 0">
+          ${orderItemsHtml(items)}
+          <tr><td style="padding:12px 0;border-top:1px solid #F6F1E9"><strong>Total</strong></td><td style="padding:12px 0;border-top:1px solid #F6F1E9;text-align:right"><strong>${escapeHtml(total)} CAD</strong></td></tr>
+        </table>
+        <p><a href="${appUrl}/admin/orders/${encodeURIComponent(orderId)}" style="display:inline-block;padding:12px 20px;background:#1D4E78;color:#fff;border-radius:999px;text-decoration:none;font-weight:600">Open order in admin →</a></p>
+        <p style="font-size:13px;color:#666">Reply to this email to contact the customer.</p>
+      </div>
+    `,
+  });
+}
+
+export async function sendOrderConfirmationEmail({
+  to,
+  orderNumber,
+  total,
+  tax,
+  taxAmount = 0,
+  deliveryCode,
+  items,
+  siteName,
+  deliveryDate,
+  timeWindow,
+  shippingMethod,
+  shippingAddress,
+  handover,
+  reviewTargets,
+}: OrderDeliveryDetails & {
+  to: string;
+  orderNumber: string;
+  total: string;
+  tax: string;
+  /** When 0, email shows “Inclusive of tax” instead of a tax line. */
+  taxAmount?: number;
+  deliveryCode?: string | null;
+  items: OrderEmailItem[];
+  handover?: string | null;
+  reviewTargets?: Array<{ label: string; href: string }>;
+}): Promise<boolean> {
+  const itemsHtml = orderItemsHtml(items);
+  const deliveryDetailsHtml = orderDeliveryDetailsHtml({
+    siteName,
+    deliveryDate,
+    timeWindow,
+    shippingMethod,
+    shippingAddress,
+  });
 
   const handoverHtml = handover
     ? `<p style="color:#1C2B36">${escapeHtml(handover)}</p>`

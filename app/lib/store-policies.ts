@@ -22,7 +22,6 @@ export const STORE_POLICIES = [
 <p>Delivery is free on every order. You pay the price shown for your items plus any applicable HST, all in Canadian dollars, and nothing else.</p>
 <h2>3. Your delivery date</h2>
 <p>Your order confirmation email shows your Shift Drop site and time window. That is your delivery arrangement.</p>
-<p>For Founding 100 and other pre-orders, the confirmation shows the drop we expect your order to make. If that changes, we email you as soon as we know, with the new date and the option to cancel for a full refund.</p>
 <h2>4. Picking up your order</h2>
 <p>Bring your order number. The confirmation email on your phone is fine.</p>
 <p>Pickup is in person. To send a coworker instead, reply to your confirmation email with their name before the drop.</p>
@@ -35,13 +34,13 @@ export const STORE_POLICIES = [
 <p>Weather, site access, or a hospital emergency can force us to move a drop. When that happens, we notify you by email (and by text if you've opted in) at least 24 hours ahead whenever possible. Your order moves to the next drop automatically, or you can cancel for a full refund.</p>
 <p>If we fail to deliver within 30 days of your confirmed drop date, you may cancel for a full refund, as Nova Scotia law provides.</p>
 <h2>7. Cancelling an order</h2>
-<p>You can cancel any order for a full refund at any time before it's handed to you at a drop. Email <a href="mailto:hello@shiftshappn.com">hello@shiftshappn.com</a> with your order number. The exception is personalized items (for example, embroidered RN or LPN titles) once personalization has started.</p>
+<p>You can cancel any order for a full refund at any time before it's handed to you at a drop. Email <a href="mailto:shiftshappn@gmail.com">shiftshappn@gmail.com</a> with your order number. The exception is personalized items (for example, embroidered RN or LPN titles) once personalization has started.</p>
 <h2>8. Payment and order confirmation</h2>
 <p>Payment is taken in full when you order, by card through Stripe. Card orders are confirmed when the order is placed.</p>
 <h2>9. Outside HRM</h2>
 <p>Shift Drop currently serves HRM hospital sites only, and we don't mail orders. If you work somewhere we don't drop yet, email us. Requests decide where Shift Drop goes next.</p>
 <h2>10. Contact</h2>
-<p>ShiftsHappn. Mailing address: to be confirmed. Phone: to be confirmed. Email: <a href="mailto:hello@shiftshappn.com">hello@shiftshappn.com</a>.</p>
+<p>ShiftsHappn. Mailing address: to be confirmed. Phone: to be confirmed. Email: <a href="mailto:shiftshappn@gmail.com">shiftshappn@gmail.com</a>.</p>
 `,
   },
   {
@@ -79,10 +78,9 @@ export const STORE_POLICIES = [
 </ul>
 <h2>6. Bundles and gift items</h2>
 <p>Items in a bundle can be exchanged one at a time. A refund on a bundle covers the whole bundle, returned together.</p>
-<p>Founding 100 gift items (tote, socks, badge holder, pen) are yours to keep, even if you return your order.</p>
 <h2>7. How to start a return, exchange, or claim</h2>
 <ol>
-  <li>Email <a href="mailto:hello@shiftshappn.com">hello@shiftshappn.com</a> or DM @shiftshappn with your order number, the item, and what you need.</li>
+  <li>Email <a href="mailto:shiftshappn@gmail.com">shiftshappn@gmail.com</a> or DM @shiftshappn with your order number, the item, and what you need.</li>
   <li>We reply within 2 business days with the drop where you can hand it over.</li>
   <li>Bring the item to that drop. If you can't make any upcoming drop, tell us and we'll work something out.</li>
 </ol>
@@ -108,14 +106,14 @@ export const STORE_POLICIES = [
 </table>
 <p>ShiftsHappn collects only what it needs to make, sell, and deliver scrubs, never sells it, and tells you where it goes.</p>
 <h2>1. Who we are</h2>
-<p>ShiftsHappn is a scrubs brand based in the Halifax Regional Municipality, Nova Scotia. Our Privacy Officer (name to be confirmed) is responsible for how we handle your information and can be reached at <a href="mailto:privacy@shiftshappn.com">privacy@shiftshappn.com</a>.</p>
+<p>ShiftsHappn is a scrubs brand based in the Halifax Regional Municipality, Nova Scotia. Our Privacy Officer (name to be confirmed) is responsible for how we handle your information and can be reached at <a href="mailto:shiftshappn@gmail.com">shiftshappn@gmail.com</a>.</p>
 <p>Effective date: to be confirmed.</p>
 <h2>2. What we collect</h2>
 <p>When you order: your name, email, phone number if you give it, Shift Drop site, sizes, and what you bought.</p>
 <p>When you pay: card payments are handled entirely by Stripe. We never see or store your full card number.</p>
 <p>When you answer a survey or give feedback: your role, age group, sizes, preferences, and comments. Optional questions are optional.</p>
 <p>When you message us: what you send by email or Instagram DM, including photos for a quality claim.</p>
-<p>When you visit shiftshappn.com: basic technical data such as browser type and pages visited, and cookies needed for the cart, checkout, and signed-in session. We do not run advertising pixels or a separate analytics product on the site.</p>
+<p>When you visit shiftshappn.com: basic technical data such as browser type and pages visited, and cookies needed for the cart, checkout, and signed-in session. We do not run advertising pixels or cookie-based tracking. We use Vercel Web Analytics, which counts visits and page views without cookies and does not identify you personally.</p>
 <p>Please never send us patient information or photos that show patients or patient records.</p>
 <h2>3. How we use it</h2>
 <p>We use your information to take payment, deliver your order at Shift Drop, handle exchanges and claims, answer your messages, improve our products, and send updates you've agreed to receive. We don't use it for anything else without asking you first.</p>
@@ -130,7 +128,7 @@ export const STORE_POLICIES = [
 <h2>7. How long we keep it</h2>
 <p>We keep order and payment records for six years, as Canadian tax law requires. Marketing contact details are deleted when you unsubscribe, apart from a record that you opted out. We remove names and emails from survey answers after two years unless you're a customer.</p>
 <h2>8. Your rights</h2>
-<p>You can ask to see the information we hold about you, correct it, withdraw consent for marketing, or ask us to delete it. Email <a href="mailto:privacy@shiftshappn.com">privacy@shiftshappn.com</a> and we'll respond within 30 days. We'll delete anything we aren't legally required to keep.</p>
+<p>You can ask to see the information we hold about you, correct it, withdraw consent for marketing, or ask us to delete it. Email <a href="mailto:shiftshappn@gmail.com">shiftshappn@gmail.com</a> and we'll respond within 30 days. We'll delete anything we aren't legally required to keep.</p>
 <p>If you're not satisfied with our answer, you can complain to the Office of the Privacy Commissioner of Canada.</p>
 <h2>9. Changes to this policy</h2>
 <p>We'll post any change here with a new effective date, and email customers about significant changes before they take effect.</p>
